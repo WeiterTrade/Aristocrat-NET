@@ -50,7 +50,10 @@ public class ObhodVpnService extends VpnService {
     static final String EXTRA_RECV = "recv";
     static final String TOR_SOCKS = "127.0.0.1:9077";
     // DNS устройства: запросы уходят в туннель, ядро отвечает настоящими адресами (шифрованный DNS).
-    private static final String VPN_DNS = "1.1.1.1";
+    // Адрес DNS внутри туннеля (его запросы отвечает ядро). Не 1.1.1.1: увидев адрес Cloudflare, Chrome
+    // и «Частный DNS» Android сами переходят на шифрованный DNS мимо программы — и блокировка рекламы
+    // перестаёт видеть имена сайтов. Тот же адрес — fakeDNS в ядре (adsni.go).
+    private static final String VPN_DNS = "10.111.222.53";
     private static final String CHANNEL = "vpn";
 
     // Состояние для экрана (читается MainActivity раз в секунду).
@@ -371,7 +374,8 @@ public class ObhodVpnService extends VpnService {
                     .setSession(getString(R.string.app_name))
                     .setMtu(8500)
                     .addAddress("10.111.222.1", 32)
-                    .addDnsServer(VPN_DNS);
+                    .addDnsServer(VPN_DNS)
+                    .addRoute(VPN_DNS, 32);
             // Весь интернет — через туннель, а домашняя сеть (Chromecast, телевизор, принтер, роутер),
             // точка доступа и широковещательные запросы поиска устройств — мимо него, как без VPN.
             for (String[] r : publicRoutes()) b.addRoute(r[0], Integer.parseInt(r[1]));
@@ -442,7 +446,8 @@ public class ObhodVpnService extends VpnService {
                     .setSession(getString(R.string.app_name))
                     .setMtu(8500)
                     .addAddress("10.111.222.1", 32)
-                    .addDnsServer(VPN_DNS);
+                    .addDnsServer(VPN_DNS)
+                    .addRoute(VPN_DNS, 32);
             // Весь интернет — через телефон; домашняя сеть (сам телефон в том числе) — напрямую.
             for (String[] r : publicRoutes()) b.addRoute(r[0], Integer.parseInt(r[1]));
             try {

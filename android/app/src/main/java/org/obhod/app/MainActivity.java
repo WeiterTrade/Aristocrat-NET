@@ -57,6 +57,13 @@ public class MainActivity extends Activity {
         findViewById(R.id.about).setOnClickListener(v -> showAbout());
         shareBtn = findViewById(R.id.shareBtn);
         shareBtn.setOnClickListener(v -> startActivity(new Intent(this, ShareActivity.class)));
+        ip.setFocusable(true); // на телевизоре — пультом
+        ip.setOnClickListener(v -> {
+            if (ipV4 != null && ipV6 != null) {
+                showV6 = !showV6;
+                showIp();
+            }
+        });
         recvBtn = findViewById(R.id.recvBtn);
         recvBtn.setOnClickListener(v -> {
             if (ObhodVpnService.recvActive()) {
@@ -202,35 +209,65 @@ public class MainActivity extends Activity {
         lastIpAt = System.currentTimeMillis();
         ip.setText("Ваш IP: …");
         new Thread(() -> {
-            String foundIp = null, cc = null;
-            String[][] services = {
-                    {"https://api.country.is/", "ip", "country"},
-                    {"https://ipwho.is/", "ip", "country_code"},
-                    {"https://ipinfo.io/json", "ip", "country"},
-            };
-            for (String[] svc : services) {
-                try {
-                    org.json.JSONObject j = new org.json.JSONObject(httpGet(svc[0]));
-                    String v = j.optString(svc[1], "");
-                    if (v.matches("[0-9a-fA-F:.]{3,45}")) {
-                        foundIp = v;
-                        cc = j.optString(svc[2], "");
-                        break;
+            // Отдельно IPv4 и IPv6: эти сервисы отвечают только по своему виду адреса.
+            String v4 = ipOnly("https://api4.ipify.org", false);
+            String v6 = ipOnly("https://api6.ipify.org", true);
+            String main = v4 != null ? v4 : v6;
+            String cc = null;
+            if (main != null) {
+                String[][] services = {
+                        {"https://api.country.is/" + main, "country"},
+                        {"https://ipwho.is/" + main, "country_code"},
+                };
+                for (String[] svc : services) {
+                    try {
+                        String v = new org.json.JSONObject(httpGet(svc[0])).optString(svc[1], "");
+                        if (v.matches("[A-Za-z]{2}")) {
+                            cc = v;
+                            break;
+                        }
+                    } catch (Exception ignored) {
                     }
-                } catch (Exception ignored) {
                 }
             }
-            if (foundIp == null) {
-                try {
-                    String v = httpGet("https://api.ipify.org").trim();
-                    if (v.matches("[0-9a-fA-F:.]{3,45}")) foundIp = v;
-                } catch (Exception ignored) {
-                }
-            }
-            final String text = foundIp == null ? getString(R.string.ip_unknown)
-                    : flagEmoji(cc) + foundIp;
-            ui.post(() -> ip.setText(text));
+            final String f4 = v4, f6 = v6, fcc = cc, fmain = main;
+            ui.post(() -> {
+                ipV4 = f4;
+                ipV6 = f6;
+                ipCc = fcc;
+                ipKnown = fmain != null;
+                showIp();
+            });
         }, "obhod-ip").start();
+    }
+
+    private String ipV4, ipV6, ipCc;
+    private boolean ipKnown, showV6;
+
+    /** IPv4 и под ним IPv6: длинный адрес IPv6 свёрнут («Показать»), нажатие на плашку — показать или скрыть. */
+    private void showIp() {
+        if (!ipKnown) {
+            ip.setText(R.string.ip_unknown);
+            return;
+        }
+        if (ipV4 == null) {
+            ip.setText(flagEmoji(ipCc) + "IPv6  " + ipV6);
+            return;
+        }
+        String t = flagEmoji(ipCc) + "IPv4  " + ipV4;
+        if (ipV6 != null) t += "\nIPv6  " + (showV6 ? ipV6 : "· Показать");
+        ip.setText(t);
+    }
+
+    /** Адрес из сервиса, который отвечает только по IPv4 (или только по IPv6). null — нет такого адреса. */
+    private static String ipOnly(String url, boolean v6) {
+        try {
+            String v = httpGet(url).trim();
+            boolean isV6 = v.contains(":");
+            if (v.matches("[0-9a-fA-F:.]{3,45}") && isV6 == v6) return v;
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     private static String httpGet(String u) throws Exception {
