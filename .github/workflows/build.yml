@@ -357,7 +357,7 @@ jobs:
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "Подпись release-ключом"
           else
-            echo "Секрет ANDROID_KEYSTORE_BASE64 не задан — APK будет подписан debug-ключом"
+            echo "::warning::Секрет ANDROID_KEYSTORE_BASE64 не задан — APK подписан временным ключом: новую версию нельзя будет поставить поверх старой"
           fi
       - name: Сборка APK
         env:
@@ -383,6 +383,12 @@ jobs:
             cp "$f" "dist-edward/AristocratNET-Edward-$V-android-$abi.apk"
           done
           ls -la dist dist-edward
+          # Отпечаток подписи: у всех версий он должен быть одинаковым — тогда APK ставится поверх старого.
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in "$(ls dist/*.apk | head -1)" "$(ls dist-edward/*.apk | head -1)"; do
+            echo "Подпись $(basename "$f"):"
+            "$BT/apksigner" verify --print-certs "$f" | grep -i "SHA-256" || true
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android
