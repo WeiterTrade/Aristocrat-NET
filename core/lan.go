@@ -63,6 +63,20 @@ func netDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, addr)
 }
 
+// dialPreferIPv4 — для определения внешнего IP: сначала IPv4 (привычный адрес вида 95.56.12.34),
+// и только если у сети его нет — IPv6. Иначе на сетях с IPv6 (5G-роутеры) показывался бы
+// длинный адрес IPv6, а сервер раздачи не смог бы выдать код подключения.
+func dialPreferIPv4(ctx context.Context, network, addr string) (net.Conn, error) {
+	if recvLink.Load() != nil {
+		return netDial(ctx, network, addr)
+	}
+	d := &net.Dialer{Timeout: 5 * time.Second}
+	if c, err := d.DialContext(ctx, "tcp4", addr); err == nil {
+		return c, nil
+	}
+	return d.DialContext(ctx, network, addr)
+}
+
 // probeShare — на этом адресе работает раздача Aristocrat NET?
 func probeShare(host string, timeout time.Duration) bool {
 	c, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(sharePort)), timeout)
@@ -353,6 +367,6 @@ func (a *App) lanStateMap() map[string]any {
 // forgetIP — внешний IP сменился (приём включён или выключен): узнать заново.
 func forgetIP() {
 	ipCache.Lock()
-	ipCache.exp = time.Time{}
+	ipCache.exp, ipCache.exp6 = time.Time{}, time.Time{}
 	ipCache.Unlock()
 }

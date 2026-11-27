@@ -644,6 +644,15 @@ func (e *Engine) handleSOCKS(c net.Conn, br *bufio.Reader) {
 	_ = c.SetDeadline(time.Time{})
 	switch req[1] {
 	case 1: // CONNECT
+		if host == fakeDNS { // DNS внутри VPN Android: по TCP отвечаем сами, остальное (DNS по TLS) — отказ
+			if port == 53 {
+				_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+				e.serveTCPDNS(c, br)
+				return
+			}
+			_, _ = c.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
+			return
+		}
 		host = e.hostFor(host)                     // приложение подключается по адресу из нашего DNS — узнаём имя сайта
 		if e.Share != nil && host == devPingHost { // проверка связи от приложения пользователя
 			_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
@@ -784,6 +793,14 @@ func (e *Engine) relay(client net.Conn, br *bufio.Reader, host string, port int,
 	_ = client.SetDeadline(time.Time{})
 	if first == nil {
 		first = readFirst(client, br)
+	}
+	// Подключение по IP (имя узнано мимо программы — шифрованный DNS браузера): имя — из самого
+	// соединения, и реклама закрывается. Имя не запоминаем: на одном IP бывает много сайтов.
+	if net.ParseIP(host) != nil {
+		if n := firstName(first); n != "" && e.Ads.Blocked(n) {
+			pre.Close()
+			return
+		}
 	}
 	// Через WARP/Tor, протокол, где первым говорит сервер, или поток, по которому нельзя
 	// судить о блокировке, — просто соединяем.

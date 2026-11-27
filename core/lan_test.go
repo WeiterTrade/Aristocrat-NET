@@ -120,3 +120,30 @@ func TestShareStartStop(t *testing.T) {
 		t.Fatal("раздача не выключилась")
 	}
 }
+
+// Внешний IP — сначала по IPv4; если у адреса есть только IPv6 — по IPv6.
+func TestDialPreferIPv4(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	l4, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l4.Close()
+	c, err := dialPreferIPv4(ctx, "tcp", l4.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ra := c.RemoteAddr().(*net.TCPAddr); ra.IP.To4() == nil {
+		t.Fatalf("не IPv4: %v", ra)
+	}
+	c.Close()
+	if l6, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+		defer l6.Close()
+		c, err := dialPreferIPv4(ctx, "tcp", l6.Addr().String())
+		if err != nil {
+			t.Fatalf("только IPv6: %v", err)
+		}
+		c.Close()
+	}
+}

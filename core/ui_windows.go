@@ -387,6 +387,9 @@ type nativeUI struct {
 	busy     bool
 	errText  string
 	ip, cc   string
+	ip6      string // внешний IPv6 ("" — у сети его нет)
+	showIP6  bool   // IPv6 развёрнут («Показать» / «Скрыть»)
+	rIP6     walk.Rectangle
 	flag     image.Image
 	flagCC   string
 	lastSig  string
@@ -975,7 +978,7 @@ func (u *nativeUI) drawHome(o *offscreen, b walk.Rectangle) {
 	on := u.a.eng.Running()
 	upLines, upWarns := u.a.upstreamLines()
 	u.mu.Lock()
-	busy, errText, ip, cc := u.busy, u.errText, u.ip, u.cc
+	busy, errText, ip, cc, ip6 := u.busy, u.errText, u.ip, u.cc, u.ip6
 	u.mu.Unlock()
 
 	state := "off"
@@ -986,23 +989,42 @@ func (u *nativeUI) drawHome(o *offscreen, b walk.Rectangle) {
 	}
 
 	// Текст плашки IP и её размер (нужны для фона).
+	// Две строки: «IPv4 …» и, если у сети есть IPv6, «IPv6 …».
 	fIP := u.txt.font("Segoe UI", int(15*s), false)
-	ipText := ip
-	switch ip {
-	case "":
+	known := ip != "" && ip != "…"
+	ipText, ip6Text := ip, ""
+	switch {
+	case ip == "":
 		ipText = "IP не определён"
-	case "…":
+	case ip == "…":
 		ipText = "Определяю IP…"
+	case strings.Contains(ip, ":"):
+		ipText = "IPv6   " + ip // у сети нет IPv4
+	default:
+		ipText = "IPv4   " + ip
+		if ip6 != "" {
+			ip6Text = "IPv6   Показать" // длинный адрес — по нажатию
+			if u.showIP6 {
+				ip6Text = "IPv6   " + ip6
+			}
+		}
+	}
+	fw, fh, gap := 0, 0, 0
+	if u.flagImg != nil && known {
+		fw, fh, gap = int(24*s), int(18*s), int(10*s)
+	} else if cc != "" && known {
+		ipText = cc + "   " + ipText
 	}
 	tw, th := u.txt.measure(hdc, ipText, fIP)
-	fw, fh, gap := 0, 0, 0
-	if u.flagImg != nil && ip != "" && ip != "…" {
-		fw, fh, gap = int(24*s), int(18*s), int(10*s)
-	} else if cc != "" && ip != "" && ip != "…" {
-		ipText = cc + "   " + ip
-		tw, th = u.txt.measure(hdc, ipText, fIP)
+	if ip6Text != "" {
+		if w6, _ := u.txt.measure(hdc, ip6Text, fIP); w6 > tw {
+			tw = w6
+		}
 	}
 	padX, pillH := int(18*s), int(40*s)
+	if ip6Text != "" {
+		pillH = th*2 + int(18*s)
+	}
 	pillW := padX*2 + fw + gap + tw
 	stateY := u.rBtn.Y + u.rBtn.Height + int(20*s)
 	pillY := stateY + int(96*s)
@@ -1098,7 +1120,20 @@ func (u *nativeUI) drawHome(o *offscreen, b walk.Rectangle) {
 	if fw > 0 {
 		x += fw + gap
 	}
-	u.txt.draw(hdc, ipText, fIP, cText, walk.Rectangle{X: x, Y: pillY + (pillH-th)/2, Width: tw + 2, Height: th}, dtLeft|dtSingle)
+	if ip6Text == "" {
+		u.rIP6 = walk.Rectangle{}
+		u.txt.draw(hdc, ipText, fIP, cText, walk.Rectangle{X: x, Y: pillY + (pillH-th)/2, Width: tw + 2, Height: th}, dtLeft|dtSingle)
+	} else {
+		y0 := pillY + (pillH-th*2-int(4*s))/2
+		u.txt.draw(hdc, ipText, fIP, cText, walk.Rectangle{X: x, Y: y0, Width: tw + 2, Height: th}, dtLeft|dtSingle)
+		// «IPv6» — обычным цветом, «Показать» или адрес — золотым: на эту строку можно нажать.
+		lbl := "IPv6   "
+		lw, _ := u.txt.measure(hdc, lbl, fIP)
+		y1 := y0 + th + int(4*s)
+		u.txt.draw(hdc, lbl, fIP, cText, walk.Rectangle{X: x, Y: y1, Width: lw + 2, Height: th}, dtLeft|dtSingle)
+		u.txt.draw(hdc, strings.TrimPrefix(ip6Text, lbl), fIP, cGoldLight, walk.Rectangle{X: x + lw, Y: y1, Width: tw - lw + 2, Height: th}, dtLeft|dtSingle)
+		u.rIP6 = walk.Rectangle{X: x, Y: y1 - int(2*s), Width: tw + 4, Height: th + int(4*s)}
+	}
 
 	// Раздача и приём
 	fLan := u.txt.font("Segoe UI", int(13*s), false)
@@ -1179,6 +1214,10 @@ func (u *nativeUI) homeDown(x, y int, button walk.MouseButton) {
 		u.setView(viewSettings)
 	case u.showAnt() && inCircle(u.antRect(), x, y):
 		u.toggleShare()
+	case u.rIP6.Width > 0 && inRect(u.rIP6, x, y):
+		u.showIP6 = !u.showIP6
+		u.sceneImg = nil // ширина плашки меняется
+		u.home.Invalidate()
 	case inRect(u.rShare, x, y):
 		u.shareClick()
 	case inRect(u.rRecv, x, y):
@@ -1194,7 +1233,7 @@ func (u *nativeUI) homeMove(x, y int, _ walk.MouseButton) {
 		u.title.Invalidate()
 	}
 	if u.view == viewHome && (inCircle(u.rBtn, x, y) || inCircle(u.rGear, x, y) || inRect(u.rAbout, x, y) ||
-		inRect(u.rShare, x, y) || inRect(u.rRecv, x, y) ||
+		inRect(u.rShare, x, y) || inRect(u.rRecv, x, y) || (u.rIP6.Width > 0 && inRect(u.rIP6, x, y)) ||
 		(u.showAnt() && inCircle(u.antRect(), x, y))) {
 		u.home.SetCursor(walk.CursorHand())
 	} else {
@@ -1290,6 +1329,7 @@ func (u *nativeUI) loadIP() {
 	if err != nil {
 		ip = ""
 	}
+	ip6 := publicIP6()
 	var img image.Image
 	u.mu.Lock()
 	need := cc != "" && cc != u.flagCC
@@ -1299,7 +1339,7 @@ func (u *nativeUI) loadIP() {
 	}
 	u.mw.Synchronize(func() {
 		u.mu.Lock()
-		u.ip, u.cc = ip, cc
+		u.ip, u.cc, u.ip6 = ip, cc, ip6
 		if img != nil {
 			u.flagImg, u.flagCC = img, cc
 		}
@@ -1310,7 +1350,7 @@ func (u *nativeUI) loadIP() {
 
 // fetchFlag загружает картинку флага (флаги-эмодзи Windows не рисует).
 func fetchFlag(cc string) image.Image {
-	cl := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	cl := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: dialPreferIPv4}}
 	resp, err := cl.Get("https://flagcdn.com/48x36/" + strings.ToLower(cc) + ".png")
 	if err != nil {
 		return nil

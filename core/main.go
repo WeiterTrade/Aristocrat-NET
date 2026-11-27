@@ -713,7 +713,7 @@ func (a *App) routes(mux *http.ServeMux, shutdown func()) {
 			writeJSON(w, 200, map[string]string{"ip": "", "error": err.Error()})
 			return
 		}
-		writeJSON(w, 200, map[string]string{"ip": ip, "country": cc})
+		writeJSON(w, 200, map[string]string{"ip": ip, "country": cc, "ip6": publicIP6()})
 	}))
 	mux.HandleFunc("/api/state", a.guard(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, a.state()) }))
 	mux.HandleFunc("/api/logs", a.guard(func(w http.ResponseWriter, r *http.Request) {
@@ -1223,6 +1223,39 @@ var ipCache struct {
 	sync.Mutex
 	ip, country, city string
 	exp               time.Time
+	ip6               string // внешний IPv6 ("" — у сети его нет)
+	exp6              time.Time
+}
+
+// publicIP6 — внешний адрес IPv6 ("" — у сети нет IPv6). Сервис отвечает только по IPv6.
+func publicIP6() string {
+	ipCache.Lock()
+	defer ipCache.Unlock()
+	if time.Now().Before(ipCache.exp6) {
+		return ipCache.ip6
+	}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if recvLink.Load() != nil {
+			return netDial(ctx, network, addr)
+		}
+		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp6", addr)
+	}
+	cl := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: dial}}
+	ip6 := ""
+	for _, u := range []string{"https://api6.ipify.org", "https://ipv6.icanhazip.com"} {
+		resp, err := cl.Get(u)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		resp.Body.Close()
+		if ip := net.ParseIP(strings.TrimSpace(string(b))); ip != nil && ip.To4() == nil {
+			ip6 = ip.String()
+			break
+		}
+	}
+	ipCache.ip6, ipCache.exp6 = ip6, time.Now().Add(2*time.Minute)
+	return ip6
 }
 
 // publicIP — реальный внешний IP и страна (запрос идёт напрямую, мимо прокси и Tor).
@@ -1232,7 +1265,7 @@ func publicIP() (string, string, error) {
 	if ipCache.ip != "" && time.Now().Before(ipCache.exp) {
 		return ipCache.ip, ipCache.country, nil
 	}
-	cl := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: netDial}}
+	cl := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: dialPreferIPv4}}
 	get := func(u string) ([]byte, error) {
 		resp, err := cl.Get(u)
 		if err != nil {
@@ -1508,7 +1541,7 @@ func myCity(ip string) string {
 	}
 	ipCache.Unlock()
 	if city == "" {
-		cl := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: netDial}}
+		cl := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: dialPreferIPv4}}
 		if resp, err := cl.Get("https://ipwho.is/"); err == nil {
 			var m map[string]any
 			_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&m)

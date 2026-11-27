@@ -46,6 +46,12 @@
   .ip { margin-top:18px; font-size:15px; background:var(--card); border:1px solid var(--gold); border-radius:999px;
         padding:9px 18px; display:inline-flex; align-items:center; gap:8px; color:var(--text); }
   .ip b { font-family:ui-monospace,Consolas,monospace; font-weight:600; }
+  .ip .lines { display:flex; flex-direction:column; gap:2px; text-align:left; }
+  .ip .lbl { color:var(--steel); font-size:12px; margin-right:6px; }
+  .ip.two { border-radius:20px; }
+  .ip .v6 { color:var(--goldl); cursor:pointer; font-family:inherit; }
+  .ip .v6 b { color:var(--goldl); }
+  .ip .v6:hover { text-decoration:underline; }
   .flag { width:24px; height:18px; vertical-align:-3px; margin:0 2px; border-radius:2px; }
   .err { color:var(--goldl); font-size:13px; margin-top:10px; white-space:pre-wrap; max-width:380px; }
   .bar { height:4px; background:var(--line); border-radius:4px; margin:8px auto 0; width:200px; overflow:hidden; }
@@ -581,18 +587,34 @@ async function runTest() {
 
 function render(s) { S = s; renderHome(s); renderPage(); checkPrompts(s); }
 
+let showIP6 = false, lastIPResp = null;
+$('ip').addEventListener('click', e => {
+  if (!e.target.closest('#ip6t') || !lastIPResp) return;
+  showIP6 = !showIP6;
+  drawIP(lastIPResp);
+});
 async function loadIP() {
   $('ip').innerHTML = 'Ваш IP: <b>…</b>';
   try {
     const r = await api('ip');
-    if (!r.ip) { $('ip').textContent = 'IP не определён'; return; }
-    let flag = '';
-    if (/^[A-Z]{2}$/.test(r.country || '')) {
-      const cc = r.country.toLowerCase();
-      flag = `<img class="flag" src="https://flagcdn.com/24x18/${cc}.png" srcset="https://flagcdn.com/48x36/${cc}.png 2x" alt="${r.country}" title="${r.country}" onerror="this.replaceWith(document.createTextNode('${r.country}'))">`;
-    }
-    $('ip').innerHTML = flag + ' <b>' + esc(r.ip) + '</b>';
+    lastIPResp = r;
+    drawIP(r);
   } catch { $('ip').textContent = 'IP не определён'; }
+}
+function drawIP(r) {
+  if (!r.ip) { $('ip').textContent = 'IP не определён'; return; }
+  let flag = '';
+  if (/^[A-Z]{2}$/.test(r.country || '')) {
+    const cc = r.country.toLowerCase();
+    flag = `<img class="flag" src="https://flagcdn.com/24x18/${cc}.png" srcset="https://flagcdn.com/48x36/${cc}.png 2x" alt="${r.country}" title="${r.country}" onerror="this.replaceWith(document.createTextNode('${r.country}'))">`;
+  }
+  // «IPv4 …» и, если у сети есть IPv6, «IPv6 …».
+  const v6only = r.ip.includes(':');
+  let lines = '<span><span class="lbl">' + (v6only ? 'IPv6' : 'IPv4') + '</span><b>' + esc(r.ip) + '</b></span>';
+  // IPv6 длинный — свёрнут: «Показать», по нажатию — адрес (ещё раз — скрыть).
+  if (!v6only && r.ip6) lines += '<span><span class="lbl">IPv6</span><span class="v6" id="ip6t" title="' + (showIP6 ? 'Скрыть' : 'Показать адрес IPv6') + '">' + (showIP6 ? '<b>' + esc(r.ip6) + '</b>' : 'Показать') + '</span></span>';
+  $('ip').classList.toggle('two', !v6only && !!r.ip6);
+  $('ip').innerHTML = flag + '<span class="lines">' + lines + '</span>';
 }
 
 async function refresh() {
