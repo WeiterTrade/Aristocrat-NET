@@ -61,10 +61,11 @@ for abi in armeabi-v7a arm64-v8a x86 x86_64; do
   (cd "$ROOT/core" && CGO_ENABLED=1 GOOS=android GOARCH=$GA GOARM=7 CC="$CC" \
      go build -trimpath -ldflags "$LDX -X main.appVersion=$VERSION" -o "$JNI/$abi/libobhod.so" .)
   # Edward Version: то же ядро с кодом подключения «Ебаная Чукотка» (секрет DEV_DIRECT).
+  # main.edition=edward обязателен: без него ядро считает себя обычной версией и прячет маршрут.
   echo "==> $abi: ядро (Edward Version)"
   mkdir -p "$WORK/edward/$abi"
   (cd "$ROOT/core" && CGO_ENABLED=1 GOOS=android GOARCH=$GA GOARM=7 CC="$CC" \
-     go build -trimpath -ldflags "$LDX -X main.appVersion=$VERSION -X main.devDirectCode=${DEVDIRECT:-}" -o "$WORK/edward/$abi/libobhod.so" .)
+     go build -trimpath -ldflags "$LDX -X main.appVersion=$VERSION -X main.edition=edward -X main.devDirectCode=${DEVDIRECT:-}" -o "$WORK/edward/$abi/libobhod.so" .)
   if [ -n "$LYRE" ]; then
     echo "==> $abi: lyrebird"
     (cd "$LYRE" && CGO_ENABLED=1 GOOS=android GOARCH=$GA GOARM=7 CC="$CC" GOFLAGS=-mod=mod \
