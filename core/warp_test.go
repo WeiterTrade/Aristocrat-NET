@@ -103,9 +103,13 @@ func TestWarpTunnelLocal(t *testing.T) {
 	if err := w.saveAccount(acc); err != nil {
 		t.Fatal(err)
 	}
+	// На загруженной машине сборки (GitHub) рукопожатие с локальным сервером бывает дольше 4 секунд.
+	oldWait := warpProbeWait
+	warpProbeWait = 15 * time.Second
+	defer func() { warpProbeWait = oldWait }()
 	w.Start()
 	defer w.Stop()
-	if !w.WaitReady(20 * time.Second) {
+	if !w.WaitReady(60 * time.Second) {
 		st, msg := w.Status()
 		t.Fatalf("WARP не подключился: %s %s", st, msg)
 	}

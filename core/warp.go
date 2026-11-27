@@ -383,7 +383,10 @@ func (w *Warp) connect(acc *warpAccount, gen int) (*device.Device, *netstack.Net
 	return nil, nil, "", fmt.Errorf("нет связи с узлами WARP: %v", lastErr)
 }
 
-// probe поднимает туннель к одному узлу и ждёт рукопожатия не дольше 4 секунд.
+// warpProbeWait — сколько ждать рукопожатия с одним узлом (в тестах на медленной машине — дольше).
+var warpProbeWait = 4 * time.Second
+
+// probe поднимает туннель к одному узлу и ждёт рукопожатия не дольше warpProbeWait.
 func (w *Warp) probe(acc *warpAccount, ep string) (*device.Device, *netstack.Net, error) {
 	var addrs []netip.Addr
 	for _, s := range []string{acc.V4, acc.V6} {
@@ -420,13 +423,13 @@ func (w *Warp) probe(acc *warpAccount, ep string) (*device.Device, *netstack.Net
 	}
 	// Подталкиваем рукопожатие трафиком.
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), warpProbeWait)
 		defer cancel()
 		if c, err := tnet.DialContextTCPAddrPort(ctx, netip.MustParseAddrPort("1.1.1.1:80")); err == nil {
 			c.Close()
 		}
 	}()
-	deadline := time.Now().Add(4 * time.Second)
+	deadline := time.Now().Add(warpProbeWait)
 	for time.Now().Before(deadline) {
 		time.Sleep(150 * time.Millisecond)
 		if handshakeAge(dev) < time.Minute {
