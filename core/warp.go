@@ -383,8 +383,8 @@ func (w *Warp) connect(acc *warpAccount, gen int) (*device.Device, *netstack.Net
 	return nil, nil, "", fmt.Errorf("нет связи с узлами WARP: %v", lastErr)
 }
 
-// warpProbeWait — сколько ждать рукопожатия с одним узлом (в тестах на медленной машине — дольше).
-var warpProbeWait = 4 * time.Second
+// warpProbeWait — сколько ждать рукопожатия с одним узлом.
+const warpProbeWait = 4 * time.Second
 
 // probe поднимает туннель к одному узлу и ждёт рукопожатия не дольше warpProbeWait.
 func (w *Warp) probe(acc *warpAccount, ep string) (*device.Device, *netstack.Net, error) {
