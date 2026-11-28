@@ -41,6 +41,18 @@ var localSuffixes = []string{
 	"rustore.ru", "max.ru", "oneme.ru",
 }
 
+// Зарубежные сервисы, заблокированные в России. Их серверы-кэши (видео Instagram и Facebook и т. п.)
+// часто стоят прямо в сетях российских провайдеров, и по адресу сервис выглядел бы «российским» —
+// тогда видео шло бы напрямую и упиралось в блокировку. Такие сервисы местными не считаются никогда.
+var neverLocal = []string{
+	// Meta
+	"instagram.com", "cdninstagram.com", "facebook.com", "fbcdn.net", "fb.com", "facebook.net", "fbsbx.com",
+	"fb.me", "messenger.com", "threads.net", "threads.com", "whatsapp.com", "whatsapp.net",
+	// X (Twitter), Discord, LinkedIn
+	"x.com", "twitter.com", "twimg.com", "t.co", "discord.com", "discordapp.com", "discordapp.net",
+	"discord.gg", "discord.media", "linkedin.com", "licdn.com",
+}
+
 // Сервисы, которые сами не работают в России: у пользователя в России — через Tor.
 var geoBlockedRU = []string{
 	"spotify.com", "spotify.net", "scdn.co", "pscdn.co", "spotifycdn.com", "spotifycdn.net", "spotilocal.com",
@@ -161,6 +173,9 @@ var localCountries = map[string]bool{"RU": true, "KZ": true}
 func (l *Local) Direct(host string) bool {
 	if l == nil || (l.Enabled != nil && !l.Enabled()) || isLocalAddr(host) {
 		return false
+	}
+	if matchSuffix(host, neverLocal) {
+		return false // заблокирован в России, даже если сервер стоит у российского провайдера
 	}
 	if matchSuffix(host, localSuffixes) {
 		return true
