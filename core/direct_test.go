@@ -27,8 +27,8 @@ func TestLocalRules(t *testing.T) {
 	country := "RU"
 	l := &Local{Geo: g, Enabled: func() bool { return true }, UserCountry: func() string { return country },
 		Resolve: func(ctx context.Context, host string) ([]net.IP, error) {
-			// shop — российский магазин; видеосерверы Instagram и Facebook — кэши у российского провайдера
-			if host == "shop.example.com" || strings.HasSuffix(host, "cdninstagram.com") || strings.HasSuffix(host, "fbcdn.net") {
+			// shop — российский магазин; видеосерверы Instagram — кэш у российского провайдера
+			if host == "shop.example.com" || strings.HasSuffix(host, "cdninstagram.com") {
 				return []net.IP{net.ParseIP("5.0.0.9")}, nil
 			}
 			return []net.IP{net.ParseIP("6.0.0.9")}, nil
@@ -37,8 +37,8 @@ func TestLocalRules(t *testing.T) {
 		"gosuslugi.ru": true, "online.sberbank.ru": true, "kaspi.kz": true, "xn--80ao21a": true, "yastatic.net": true,
 		"vk.com": true, "shop.example.com": true /* сервер в России */, "5.0.0.1": true,
 		"youtube.com": false, "6.0.0.1": false, "grus.com": false,
-		// заблокированы в России — не «местные», даже если сервер стоит у российского провайдера
-		"scontent-svo1-1.cdninstagram.com": false, "video-svo1-1.xx.fbcdn.net": false, "www.instagram.com": false,
+		// в приложениях пользователей — как раньше (по адресу); в сборке разработчика — не «местный»
+		"scontent-svo1-1.cdninstagram.com": !devBuild,
 	} {
 		if got := l.Direct(host); got != want {
 			t.Errorf("Direct(%s) = %v", host, got)

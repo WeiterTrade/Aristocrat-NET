@@ -41,9 +41,11 @@ var localSuffixes = []string{
 	"rustore.ru", "max.ru", "oneme.ru",
 }
 
-// Зарубежные сервисы, заблокированные в России. Их серверы-кэши (видео Instagram и Facebook и т. п.)
-// часто стоят прямо в сетях российских провайдеров, и по адресу сервис выглядел бы «российским» —
-// тогда видео шло бы напрямую и упиралось в блокировку. Такие сервисы местными не считаются никогда.
+// Зарубежные сервисы, заблокированные в России. Их серверы-кэши (видео Instagram и Facebook)
+// часто стоят в сетях российских и соседних провайдеров и по адресу выглядели бы «местными».
+// Правило действует только в сборке разработчика — на компьютере-выходе и сервере «Ебаной Чукотки»:
+// там такой сайт идёт обычным путём с обходом и запасным WARP, а не «напрямую без запасного пути».
+// В приложениях пользователей его нет: на телефоне в России оно ломало загрузку Instagram и YouTube.
 var neverLocal = []string{
 	// Meta
 	"instagram.com", "cdninstagram.com", "facebook.com", "fbcdn.net", "fb.com", "facebook.net", "fbsbx.com",
@@ -174,8 +176,8 @@ func (l *Local) Direct(host string) bool {
 	if l == nil || (l.Enabled != nil && !l.Enabled()) || isLocalAddr(host) {
 		return false
 	}
-	if matchSuffix(host, neverLocal) {
-		return false // заблокирован в России, даже если сервер стоит у российского провайдера
+	if devBuild && matchSuffix(host, neverLocal) {
+		return false // сборка разработчика: заблокированный в России сервис — не «местный»
 	}
 	if matchSuffix(host, localSuffixes) {
 		return true

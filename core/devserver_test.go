@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -318,6 +319,38 @@ func TestExitThroughDevComputer(t *testing.T) {
 	if n := kz.agent.eng.total.Load() - before; n < 20 {
 		t.Fatalf("через выход прошло %d из 20 подключений", n)
 	}
+	// Сразу много соединений (Instagram: лента, картинки, видео) — все через выход, ни одного из сервера.
+	before = kz.agent.eng.total.Load()
+	const burst = 60
+	errs := make(chan string, burst)
+	var wg sync.WaitGroup
+	for i := 0; i < burst; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			c, err := dl.Dial(ctx, "127.0.0.1", pn)
+			if err != nil {
+				errs <- err.Error()
+				return
+			}
+			io.WriteString(c, "GET / HTTP/1.0\r\nHost: x\r\n\r\n")
+			b, _ := io.ReadAll(c)
+			c.Close()
+			if !strings.Contains(string(b), "kz-ok") {
+				errs <- "ответ: " + string(b)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Fatal(e)
+	}
+	if n := kz.agent.eng.total.Load() - before; n < burst {
+		t.Fatalf("при нагрузке через выход прошло %d из %d (остальные — из сервера)", n, burst)
+	}
 	// выход выключен — сервер открывает сайты сам
 	kz.StopExit()
 	srv.exits.mu.Lock()
@@ -341,5 +374,30 @@ func TestExitThroughDevComputer(t *testing.T) {
 	r := make([]byte, 4)
 	if _, err := io.ReadFull(c, r); err != nil || r[3] == 0 {
 		t.Fatalf("чужой выход пущен: %v %v", r, err)
+	}
+}
+
+// Компьютер-выход работает в «Авто», даже если для себя на компьютере выбран «Всё через WARP».
+func TestExitAlwaysAuto(t *testing.T) {
+	oldHash, oldCode := devPassHash, devDirectCode
+	defer func() { devPassHash, devDirectCode = oldHash, oldCode }()
+	devPassHash = "x"
+	devDirectCode = "d1:127.0.0.1:9:" + strings.Repeat("a", 64) + ":" + strings.Repeat("b", 32)
+	dir := t.TempDir()
+	a := &App{dir: dir}
+	a.s = defaultSettings()
+	a.s.Route = RouteWarp
+	a.res = NewResolver("cloudflare", t.Logf)
+	a.eng = NewEngine(a.res, t.Logf)
+	a.tor = NewTor(t.Logf)
+	a.warp = NewWarp(dir, t.Logf)
+	a.ads = NewAdBlock(dir, nil)
+	d := newDevServer(a)
+	if err := d.StartExit(); err != nil {
+		t.Fatal(err)
+	}
+	defer d.StopExit()
+	if r := d.agent.eng.route(); r != RouteAuto {
+		t.Fatalf("маршрут выхода: %s", r)
 	}
 }

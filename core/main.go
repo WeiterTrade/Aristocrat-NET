@@ -563,7 +563,9 @@ func (a *App) enable() error {
 			a.logf("Системный прокси включён")
 		}
 	}
-	a.startUpstreams(true)
+	// Идёт раздача — Tor уже работает для неё: не перезапускаем, иначе у подключённых
+	// пользователей оборвутся соединения и Tor будет заново подключаться.
+	a.startUpstreams(!a.sharing.Load())
 	return nil
 }
 

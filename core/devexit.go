@@ -283,6 +283,9 @@ func (d *DevServer) StartExit() error {
 	auth := append([]byte{5, 1, 2, 1, byte(len(user))}, user...)
 	auth = append(append(auth, byte(len(pass))), pass...)
 	ag := &exitAgent{stop: make(chan struct{}), eng: d.shareEngine(nil), open: map[net.Conn]bool{}}
+	// Выход — всегда «Авто», что бы ни было выбрано на этом компьютере для себя: сайты открываются
+	// напрямую с IP этого компьютера, WARP и Tor — только для заблокированных.
+	ag.eng.Route.Store(RouteAuto)
 	d.mu.Lock()
 	d.agent = ag
 	d.mu.Unlock()
