@@ -49,6 +49,15 @@ public class AboutActivity extends BaseActivity {
             }
             Toast.makeText(this, "Проверяю обновления…", Toast.LENGTH_SHORT).show();
             Updater.check(this, (nv, err) -> {
+                if (nv != null) {
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("Доступно обновление")
+                            .setMessage("Вышла версия " + nv + " (у вас " + BuildConfig.VERSION_NAME + "). Обновить сейчас?")
+                            .setPositiveButton("Обновить", (d, w) -> startActivity(new Intent(this, MainActivity.class).putExtra("update", true)
+                                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)))
+                            .setNegativeButton("Позже", null)
+                            .show();
+                }
                 if (err != null) Toast.makeText(this, "Не удалось проверить: " + err, Toast.LENGTH_LONG).show();
                 else if (nv == null) Toast.makeText(this, "Установлена последняя версия: " + BuildConfig.VERSION_NAME + (Updater.lastSeen.isEmpty() ? "" : " (на GitHub — " + Updater.lastSeen + ")"), Toast.LENGTH_LONG).show();
                 fill();

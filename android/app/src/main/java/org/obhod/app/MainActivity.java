@@ -69,7 +69,7 @@ public class MainActivity extends BaseActivity {
             box.setVisibility(android.view.View.VISIBLE);
             box.addView(route);
             Button pw = findViewById(R.id.power);
-            pw.getLayoutParams().width = pw.getLayoutParams().height = dp(200);
+            pw.getLayoutParams().width = pw.getLayoutParams().height = dp(180);
         }
         if (Prefs.edward()) findViewById(R.id.edition).setVisibility(android.view.View.VISIBLE);
         power = findViewById(R.id.power);
@@ -379,7 +379,9 @@ public class MainActivity extends BaseActivity {
         BridgeShare.resume(this);
         ui.post(tick);
         showUpdateBar();
-        Updater.maybeCheck(this);
+        // при открытии (не чаще раза в 10 минут) — сразу видно новую версию
+        if (System.currentTimeMillis() - Prefs.get(this).getLong("upd_checked", 0) > 10 * 60 * 1000L)
+            Updater.check(this, (v, err) -> showUpdateBar());
         if (getIntent().getBooleanExtra("update", false)) {
             getIntent().removeExtra("update");
             startUpdate();
@@ -395,6 +397,8 @@ public class MainActivity extends BaseActivity {
     private TextView updateBar;
     private boolean updating;
 
+    private static String askedFor = ""; // о какой версии уже спросили (до перезапуска приложения)
+
     private void showUpdateBar() {
         String v = Updater.available(this);
         if (updating) return;
@@ -403,7 +407,22 @@ public class MainActivity extends BaseActivity {
         } else {
             updateBar.setText("Доступно обновление " + v + " — обновить");
             updateBar.setVisibility(android.view.View.VISIBLE);
+            if (!v.equals(askedFor)) {
+                askedFor = v;
+                askUpdate(v);
+            }
         }
+    }
+
+    /** Окно в приложении: «Доступна версия … — Обновить / Позже». */
+    void askUpdate(String v) {
+        new AlertDialog.Builder(this)
+                .setTitle("Доступно обновление")
+                .setMessage("Вышла версия " + v + " (у вас " + BuildConfig.VERSION_NAME + ").\n\nОбновить сейчас? "
+                        + "Если не обновить, через сутки программа обновится сама.")
+                .setPositiveButton("Обновить", (d, w) -> startUpdate())
+                .setNegativeButton("Позже", null)
+                .show();
     }
 
     private void startUpdate() {

@@ -58,8 +58,10 @@ final class PowerDrawable extends Drawable {
         // свечение
         if (on) {
             p.setStyle(Paint.Style.FILL);
-            p.setShader(new RadialGradient(cx, cy, r * 1.6f, new int[]{0x704DA8FF, 0x004DA8FF}, null, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, r * 1.6f, p);
+            // всё рисуется в пределах кнопки — иначе на части телефонов остаются следы прежнего кадра
+            float g = size * 0.5f;
+            p.setShader(new RadialGradient(cx, cy, g, new int[]{0x704DA8FF, 0x004DA8FF}, null, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, g, p);
             p.setShader(null);
         }
         // пунктирная золотая орбита
@@ -70,7 +72,7 @@ final class PowerDrawable extends Drawable {
         c.drawCircle(cx, cy, size * 0.45f, p);
         p.setPathEffect(null);
         // задняя половина кольца — под планетой
-        RectF ring = new RectF(cx - size * 0.49f, cy - size * 0.16f, cx + size * 0.49f, cy + size * 0.16f);
+        RectF ring = new RectF(cx - size * 0.46f, cy - size * 0.15f, cx + size * 0.46f, cy + size * 0.15f);
         c.save();
         c.rotate(-18, cx, cy);
         p.setColor(on ? 0x9900E5FF : 0x557B8CA7);
@@ -106,8 +108,8 @@ final class PowerDrawable extends Drawable {
     }
 
     private void satellite(Canvas c, float x, float y, int col) {
-        p.setShader(new RadialGradient(x, y, 9 * d, new int[]{col, col & 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
-        c.drawCircle(x, y, 9 * d, p);
+        p.setShader(new RadialGradient(x, y, 7 * d, new int[]{col, col & 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, 7 * d, p);
         p.setShader(null);
         p.setColor(col);
         c.drawCircle(x, y, 4.5f * d, p);
@@ -117,8 +119,9 @@ final class PowerDrawable extends Drawable {
         float r = size * 0.38f;
         p.setStyle(Paint.Style.FILL);
         // тень
-        p.setShader(new RadialGradient(cx, cy + r * 0.25f, r * 1.35f, new int[]{0x400B2049, 0x000B2049}, null, Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy + r * 0.25f, r * 1.35f, p);
+        float sh = Math.min(r * 1.25f, size * 0.5f - r * 0.1f); // мягкая тень — в пределах кнопки
+        p.setShader(new RadialGradient(cx, cy + r * 0.1f, sh, new int[]{0x400B2049, 0x000B2049}, null, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy + r * 0.1f, sh, p);
         p.setShader(null);
         // золотое кольцо и белый ободок
         p.setColor(on ? 0xFFD4AF37 : 0xFFB9B2A0);

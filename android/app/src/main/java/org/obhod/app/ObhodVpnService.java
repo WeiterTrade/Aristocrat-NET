@@ -118,6 +118,7 @@ public class ObhodVpnService extends VpnService {
         }
         final boolean v = vpn, sh = share;
         Prefs.saveModes(app, v || (!sh && !recv), sh, recv);
+        Prefs.get(app).edit().putBoolean("running", v || sh || recv).apply(); // для включения после обновления
         if (!v && !sh && !recv) {
             if (active()) app.startService(new Intent(app, ObhodVpnService.class).setAction(ACTION_STOP));
             return;
@@ -199,7 +200,7 @@ public class ObhodVpnService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         instance = this;
-        Updater.maybeCheck(this); // раз в 12 часов, пока работает обход
+        startUpdateChecks();
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
             stopAll();
@@ -227,6 +228,24 @@ public class ObhodVpnService extends VpnService {
             worker.start();
         }
         return START_STICKY;
+    }
+
+    private static final android.os.Handler UPD = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final Runnable UPD_TICK = new Runnable() {
+        @Override
+        public void run() {
+            ObhodVpnService s = instance;
+            if (s == null) return;
+            Updater.maybeCheck(s);   // раз в 12 часов
+            Updater.autoInstall(s);  // новая версия ждёт больше суток — поставить самому
+            UPD.postDelayed(this, 3600 * 1000L);
+        }
+    };
+
+    /** Пока работает обход — раз в час: проверка обновлений и автообновление. */
+    private void startUpdateChecks() {
+        UPD.removeCallbacks(UPD_TICK);
+        UPD.postDelayed(UPD_TICK, 60 * 1000L);
     }
 
     @Override

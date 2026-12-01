@@ -55,14 +55,18 @@ public class BaseActivity extends Activity {
     @Override
     public void setContentView(View content) {
         themeAtCreate = Prefs.get(this).getString("theme", "dark");
-        getWindow().setBackgroundDrawable(new SkyDrawable(this, dark(this)));
-        content.setBackground(null);
+        // Фон — у самого экрана, а не у окна: при перерисовке он закрашивается вместе с содержимым
+        // (на некоторых телефонах фон окна не перерисовывался, и оставались «тени» прежнего кадра).
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(getColor(R.color.bg)));
         if (!topBar()) {
+            content.setBackground(new SkyDrawable(this, dark(this)));
             super.setContentView(content);
             return;
         }
+        content.setBackground(null);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(new SkyDrawable(this, dark(this)));
         root.addView(header(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         View line = new View(this);
         line.setBackgroundColor(getColor(R.color.line));

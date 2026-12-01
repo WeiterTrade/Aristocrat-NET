@@ -3,8 +3,15 @@
 <resources>
     <style name="AppTheme" parent="android:Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
+        <!-- Кнопки без системной тени: у кнопок программы свой рисунок, тень под ним «плывёт» -->
+        <item name="android:buttonStyle">@style/FlatButton</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
+    </style>
+
+    <style name="FlatButton" parent="android:Widget.DeviceDefault.Button">
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:elevation">0dp</item>
     </style>
 </resources>

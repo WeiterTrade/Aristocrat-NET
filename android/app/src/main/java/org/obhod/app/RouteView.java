@@ -51,7 +51,7 @@ final class RouteView extends View {
 
     @Override
     protected void onMeasure(int w, int h) {
-        setMeasuredDimension(MeasureSpec.getSize(w), Math.round(150 * d));
+        setMeasuredDimension(MeasureSpec.getSize(w), Math.round(140 * d));
     }
 
     @Override

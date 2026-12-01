@@ -8,7 +8,6 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -199,11 +198,37 @@ final class Updater {
         void step(String text);
     }
 
-    /** Скачать APK и открыть установку. */
+    /** Через сколько после выхода новой версии она ставится сама, если её не обновили вручную. */
+    private static final long AUTO_AFTER = 24 * 3600 * 1000L;
+
+    /** Скачать APK и установить (кнопка «Обновить»). */
     static void install(Activity a, Progress pr) {
+        start(a.getApplicationContext(), pr, false);
+    }
+
+    /**
+     * Обновиться самому, если новая версия ждёт дольше суток. На Android 12+ — без вопросов (после
+     * первого обновления через само приложение), на старых Android система всё равно спросит —
+     * тогда остаётся уведомление.
+     */
+    static void autoInstall(Context c) {
+        String v = available(c);
+        if (v == null || busy) return;
+        long first = sp(c).getLong("upd_first_" + v, 0);
+        if (first == 0) {
+            sp(c).edit().putLong("upd_first_" + v, System.currentTimeMillis()).apply();
+            return;
+        }
+        if (System.currentTimeMillis() - first < AUTO_AFTER || Build.VERSION.SDK_INT < 31) return;
+        ObhodVpnService.log("Автообновление: ставлю версию " + v);
+        start(c.getApplicationContext(), t -> {
+            if (t.startsWith("Не удалось")) ObhodVpnService.log("Автообновление: " + t);
+        }, true);
+    }
+
+    private static void start(Context c, Progress pr, boolean silent) {
         if (busy) return;
         busy = true;
-        Context c = a.getApplicationContext();
         String url = sp(c).getString("upd_url", null);
         long size = sp(c).getLong("upd_size", 0);
         new Thread(() -> {
@@ -238,26 +263,42 @@ final class Updater {
                     }
                 }
                 if (size > 0 && got != size) throw new Exception("файл скачался не полностью");
+                MAIN.post(() -> pr.step("Устанавливаю…"));
+                commit(c, f, silent);
             } catch (Exception e) {
                 err = e.getMessage() != null ? e.getMessage() : e.toString();
             }
             busy = false;
             final String e = err;
-            MAIN.post(() -> {
-                if (e != null) {
-                    pr.step("Не удалось обновить: " + e);
-                    return;
-                }
-                pr.step("");
-                Uri u = LogProvider.updateUri(c, f);
-                Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                try {
-                    a.startActivity(i);
-                } catch (Exception ex) {
-                    pr.step("Не удалось открыть установку: " + ex.getMessage());
-                }
-            });
+            MAIN.post(() -> pr.step(e != null ? "Не удалось обновить: " + e : ""));
         }, "update-download").start();
+    }
+
+    /**
+     * Установка через системный установщик (сеанс PackageInstaller). Android 12+: если прошлую версию
+     * тоже ставило само приложение, обновление ставится без вопросов; иначе система один раз спросит.
+     * Результат приходит в UpdateReceiver. После установки обход запускается снова сам.
+     */
+    private static void commit(Context c, File apk, boolean silent) throws Exception {
+        android.content.pm.PackageInstaller pi = c.getPackageManager().getPackageInstaller();
+        android.content.pm.PackageInstaller.SessionParams sp =
+                new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        if (Build.VERSION.SDK_INT >= 31)
+            sp.setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        sp.setAppPackageName(c.getPackageName());
+        int id = pi.createSession(sp);
+        try (android.content.pm.PackageInstaller.Session s = pi.openSession(id)) {
+            try (OutputStream out = s.openWrite("base.apk", 0, apk.length());
+                 InputStream in = new java.io.FileInputStream(apk)) {
+                byte[] b = new byte[65536];
+                int n;
+                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                s.fsync(out);
+            }
+            Prefs.get(c).edit().putBoolean("upd_silent", silent).apply();
+            Intent cb = new Intent(c, UpdateReceiver.class).setAction(UpdateReceiver.ACTION_RESULT);
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            s.commit(PendingIntent.getBroadcast(c, id, cb, fl).getIntentSender());
+        }
     }
 }

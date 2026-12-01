@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Автообновление: установка скачанной новой версии (Android спросит подтверждение) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: обновление самого себя без вопроса (если прошлую версию тоже ставило приложение) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Список приложений для «мимо Обхода» (Android 11+ показывает только объявленные) -->
     <queries>
@@ -108,6 +110,15 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Итог установки обновления; после обновления — снова включить обход -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Файл журнала для «Отправить» (Telegram и т. п.) -->
         <provider
