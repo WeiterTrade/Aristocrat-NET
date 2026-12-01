@@ -8,7 +8,7 @@ import android.widget.EditText;
 import android.widget.Toast;
 
 /** «Свои мосты» отдельным экраном: большое поле, «Вставить», «Сохранить». */
-public class BridgesActivity extends Activity {
+public class BridgesActivity extends BaseActivity {
     private EditText text;
 
     /** Сколько строк-мостов в тексте (без пустых и комментариев). */

@@ -17,7 +17,7 @@ import java.util.List;
  * Раздача и приём интернета. Телефон с сим-картой включает обычную точку доступа и «Раздачу»,
  * второе устройство подключается к точке доступа и включает «Подключиться к раздаче».
  */
-public class ShareActivity extends Activity {
+public class ShareActivity extends BaseActivity {
     private TextView status, info;
     private Button only, both, stop, recvOn, recvStop;
     private final Handler ui = new Handler(Looper.getMainLooper());

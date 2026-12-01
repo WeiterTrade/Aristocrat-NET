@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Палитра Aristocrat NET -->
-    <color name="bg">#0A0F1F</color>
-    <color name="grad">#102542</color>
-    <color name="deep">#0B2D6B</color>
-    <color name="royal">#1E63D3</color>
-    <color name="card">#111A33</color>
-    <color name="line">#222E52</color>
-    <color name="accent">#4DA8FF</color>
-    <color name="light">#B7E0FF</color>
-    <color name="gold">#D4AF37</color>
-    <color name="gold_light">#F7E7B8</color>
-    <color name="muted">#7B8CA7</color>
-    <color name="text">#EEF3FB</color>
-    <color name="off">#2A2F45</color>
+    <!-- Палитра Aristocrat NET: дневная тема (слоновая кость, тёмно-синий, золото).
+         Ночная тема «Орбита» — values-night/colors.xml. Тему выбирает кнопка ☀/☾ на главном экране. -->
+    <color name="bg">#FBF7EE</color>
+    <color name="grad">#EFE6D2</color>
+    <color name="deep">#0B2049</color>
+    <color name="royal">#1E3F7A</color>
+    <color name="card">#FFFFFF</color>
+    <color name="line">#E6DCC4</color>
+    <color name="accent">#1E63D3</color>
+    <color name="light">#4A5A7A</color>
+    <color name="gold">#C9A032</color>
+    <color name="gold_light">#8A6A1A</color>
+    <color name="muted">#6B7690</color>
+    <color name="text">#13254A</color>
+    <color name="off">#E9E2D0</color>
+    <color name="focus">#F1E8D2</color>
+    <color name="ok">#1E9E5A</color>
+    <color name="status_on">#13254A</color>
+    <color name="status_err">#B04A1A</color>
 </resources>

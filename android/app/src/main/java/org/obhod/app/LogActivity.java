@@ -14,7 +14,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /** Журнал отдельным экраном: текст, «Копировать», «Отправить» (файл разработчику) и подробный журнал. */
-public class LogActivity extends Activity {
+public class LogActivity extends BaseActivity {
     private TextView log;
     private ScrollView scroll;
     private String last = "";

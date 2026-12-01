@@ -5,13 +5,15 @@
     android:orientation="vertical"
     android:padding="16dp">
 
-    <TextView
+    <!-- Заголовок — в верхней панели экрана (BaseActivity) -->
+        <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/custom_title"
         android:textColor="@color/gold_light"
         android:textSize="22sp"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+            android:visibility="gone" />
 
     <TextView
         android:layout_width="match_parent"
@@ -54,7 +56,7 @@
             android:paddingEnd="20dp"
             android:text="@string/save"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF" />
+            android:textColor="@color/text" />
 
         <Button
             android:id="@+id/pasteBridges"

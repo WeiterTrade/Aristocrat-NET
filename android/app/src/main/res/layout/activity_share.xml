@@ -9,13 +9,15 @@
         android:orientation="vertical"
         android:padding="16dp">
 
+        <!-- Заголовок — в верхней панели экрана (BaseActivity) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/share_title"
             android:textColor="@color/text"
             android:textSize="22sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/shareStatus"
@@ -62,7 +64,7 @@
                 android:focusable="true"
                 android:text="@string/mode_share"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/text"
                 android:textSize="16sp" />
 
             <Button
@@ -74,7 +76,7 @@
                 android:focusable="true"
                 android:text="@string/mode_both"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/text"
                 android:textSize="16sp" />
 
             <Button
@@ -86,7 +88,7 @@
                 android:focusable="true"
                 android:text="@string/share_stop"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/text"
                 android:textSize="16sp" />
         </LinearLayout>
 
@@ -125,7 +127,7 @@
                 android:focusable="true"
                 android:text="@string/mode_recv"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/text"
                 android:textSize="16sp" />
 
             <Button
@@ -137,7 +139,7 @@
                 android:focusable="true"
                 android:text="@string/recv_stop"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/text"
                 android:textSize="16sp" />
         </LinearLayout>
 
@@ -150,7 +152,7 @@
             android:focusable="true"
             android:text="@string/tile_add"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/text"
             android:textSize="16sp" />
 
         <TextView

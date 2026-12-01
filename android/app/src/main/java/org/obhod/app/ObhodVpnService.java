@@ -61,6 +61,9 @@ public class ObhodVpnService extends VpnService {
     static volatile String error = "";
     static volatile String torState = "";
     static volatile String warpState = "";
+    /** Связь с сервером «Ебаной Чукотки»: "" | connecting | up | down; отклик в мс. */
+    static volatile String devState = "";
+    static volatile int devRtt = 0;
     // Режим работы: обход блокировок (VPN) и/или раздача; или приём интернета с другого телефона.
     static volatile boolean runVpn = true, runShare = false, runRecv = false;
     static volatile String recvHost = ""; // приём: адрес телефона, который раздаёт
@@ -295,6 +298,7 @@ public class ObhodVpnService extends VpnService {
         error = "";
         torState = "";
         warpState = "";
+        devState = "";
         torCrashes = 0;
         try {
             String libDir = getApplicationInfo().nativeLibraryDir;
@@ -607,6 +611,13 @@ public class ObhodVpnService extends VpnService {
                     else if (m.startsWith("Tor перестал отвечать")) torState = "Tor не отвечает";
                     else if (m.startsWith("Tor завершился")) torState = m;
                     else if (m.startsWith("WARP подключён")) warpState = "WARP подключён";
+                    else if (m.startsWith("Подключаюсь: ")) devState = "connecting";
+                    else if (m.startsWith("Сейчас недоступен ")) devState = "down";
+                    else if (m.startsWith("На связи ")) {
+                        devState = "up";
+                        java.util.regex.Matcher rm = java.util.regex.Pattern.compile("отклик (\\d+) мс").matcher(m);
+                        if (rm.find()) devRtt = Integer.parseInt(rm.group(1));
+                    }
                     else if (m.startsWith("WARP: регистрирую")) warpState = "WARP: регистрация…";
                     else if (m.startsWith("WARP: связь")) warpState = "WARP переподключается…";
                     else if (m.startsWith("WARP: не удалось") || m.startsWith("WARP: нет связи")
@@ -642,6 +653,7 @@ public class ObhodVpnService extends VpnService {
         state = "off";
         torState = "";
         warpState = "";
+        devState = "";
         log("VPN выключен");
         updateTile(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

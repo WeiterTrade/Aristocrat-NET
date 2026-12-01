@@ -25,7 +25,7 @@ import java.nio.charset.StandardCharsets;
  * «О программе» — справа сверху, настройки — шестерёнка слева снизу.
  * Работает с сенсорным экраном и с пультом Android TV.
  */
-public class MainActivity extends Activity {
+public class MainActivity extends BaseActivity {
     private static final int REQ_VPN = 1;
 
     private Button power;
@@ -43,9 +43,37 @@ public class MainActivity extends Activity {
     };
 
     @Override
+    protected boolean topBar() {
+        return false;
+    }
+
+    private boolean dark;
+    private RouteView route;
+
+    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.activity_main);
+        dark = dark(this);
+        TextView themeBtn = findViewById(R.id.themeBtn);
+        themeBtn.setText(dark ? "☀" : "☾");
+        themeBtn.setOnClickListener(v -> {
+            setDark(this, !dark);
+            recreate();
+        });
+        if (!dark) ((TextView) findViewById(R.id.brandNet)).setTextColor(0xFFB8902A);
+        if (Prefs.edward()) {
+            // Маршрут сверху, кнопка поменьше и ниже — чтобы всё поместилось
+            route = new RouteView(this);
+            android.widget.FrameLayout box = findViewById(R.id.routeBox);
+            box.setVisibility(android.view.View.VISIBLE);
+            box.addView(route);
+            android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) findViewById(R.id.center).getLayoutParams();
+            lp.gravity = android.view.Gravity.TOP;
+            lp.topMargin = dp(212);
+            Button pw = findViewById(R.id.power);
+            pw.getLayoutParams().width = pw.getLayoutParams().height = dp(230);
+        }
         if (Prefs.edward()) findViewById(R.id.edition).setVisibility(android.view.View.VISIBLE);
         power = findViewById(R.id.power);
         status = findViewById(R.id.status);
@@ -54,7 +82,7 @@ public class MainActivity extends Activity {
 
         power.setOnClickListener(v -> toggle());
         findViewById(R.id.gear).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-        findViewById(R.id.about).setOnClickListener(v -> showAbout());
+        findViewById(R.id.about).setOnClickListener(v -> startActivity(new Intent(this, AboutActivity.class)));
         updateBar = findViewById(R.id.updateBar);
         updateBar.setOnClickListener(v -> startUpdate());
         shareBtn = findViewById(R.id.shareBtn);
@@ -113,34 +141,6 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void showAbout() {
-        String ver = "";
-        try {
-            ver = " " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        String text = (Prefs.edward() ? "Разработчик: Старый (Aristocrat TEAM)" : "Разработчик: Aristocrat TEAM")
-                + "\n\n" + getString(R.string.about_text);
-        if (Prefs.edward()) {
-            java.util.Set<String> dr = Prefs.devRoutes(this);
-            text += "\n\nEdward Version\n«" + getString(R.string.route_moscow) + "»: "
-                    + (dr.contains("moscow") ? "есть в этой сборке" : "нет (не задан код DEV_DIRECT)");
-        }
-        new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.app_name) + ver)
-                .setMessage(text)
-                .setPositiveButton(android.R.string.ok, null)
-                .setNeutralButton("Проверить обновления", (d, w) -> {
-                    Toast.makeText(this, "Проверяю обновления…", Toast.LENGTH_SHORT).show();
-                    Updater.check(this, (v, err) -> {
-                        if (err != null) Toast.makeText(this, "Не удалось проверить: " + err, Toast.LENGTH_LONG).show();
-                        else if (v == null) Toast.makeText(this, "Установлена последняя версия", Toast.LENGTH_SHORT).show();
-                        showUpdateBar();
-                    });
-                })
-                .show();
-    }
-
     /** Большая кнопка — обход блокировок; раздача Wi-Fi (если включена) при этом сохраняется. */
     private void toggle() {
         boolean share = ObhodVpnService.shareActive();
@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
             shareBtn.setText(R.string.share_btn);
         }
         if (!st.equals(lastState)) {
-            power.setBackgroundResource(on ? R.drawable.power_on : R.drawable.power_off);
+            power.setBackground(new PowerDrawable(dark, on, getResources().getDisplayMetrics().density));
             lastState = st;
             loadIp();
         } else if (System.currentTimeMillis() - lastIpAt > 120_000) {
@@ -176,19 +176,19 @@ public class MainActivity extends Activity {
         switch (st) {
             case "on":
                 status.setText(R.string.status_on);
-                status.setTextColor(0xFFF7E7B8);
+                status.setTextColor(getColor(R.color.status_on));
                 break;
             case "starting":
                 status.setText(R.string.status_starting);
-                status.setTextColor(0xFFFFFFFF);
+                status.setTextColor(getColor(R.color.text));
                 break;
             case "error":
                 status.setText("Ошибка: " + ObhodVpnService.error);
-                status.setTextColor(0xFFFFE0B8);
+                status.setTextColor(getColor(R.color.status_err));
                 break;
             default:
                 status.setText(R.string.status_off);
-                status.setTextColor(0xFFFFFFFF);
+                status.setTextColor(getColor(R.color.text));
         }
         if (on || starting) {
             String route = Prefs.route(this);
@@ -213,6 +213,56 @@ public class MainActivity extends Activity {
         } else {
             torStatus.setText(R.string.sub_off);
         }
+        renderRoute(on);
+    }
+
+    private volatile String exitCc = "";
+    private long exitAt = 0;
+
+    /** Маршрут Edward Version: кто на связи и какую страну видят сайты. */
+    private void renderRoute(boolean on) {
+        if (route == null) return;
+        boolean moscow = on && "moscow".equals(Prefs.route(this));
+        String ds = ObhodVpnService.devState;
+        boolean server = moscow && "up".equals(ds);
+        if (server && System.currentTimeMillis() - exitAt > 60_000) checkExit();
+        if (!server) exitCc = "";
+        boolean exit = server && "KZ".equalsIgnoreCase(exitCc);
+        String center;
+        if (!on) center = "обход выключен";
+        else if (!"moscow".equals(Prefs.route(this))) center = "маршрут не «Ебаная Чукотка»";
+        else if ("connecting".equals(ds) || ds.isEmpty()) center = "подключаюсь к серверу…";
+        else if ("down".equals(ds)) center = "сервер недоступен";
+        else if (exitCc.isEmpty()) center = "проверяю выход…";
+        else if (exit) center = "все узлы на связи";
+        else center = "Старый не на связи — выход через сервер";
+        String left = server && ObhodVpnService.devRtt > 0 ? ObhodVpnService.devRtt + " мс" : "";
+        String right = server && !exitCc.isEmpty() ? "IP: " + exitCc.toUpperCase() : "";
+        route.set(on, server, exit, left, center, right);
+    }
+
+    /** Страна IP, который видят сайты, — запрос через само ядро (как трафик приложений). */
+    private void checkExit() {
+        exitAt = System.currentTimeMillis();
+        new Thread(() -> {
+            String cc = "";
+            try {
+                java.net.Proxy px = new java.net.Proxy(java.net.Proxy.Type.SOCKS,
+                        new java.net.InetSocketAddress("127.0.0.1", ObhodVpnService.CORE_PORT));
+                HttpURLConnection c = (HttpURLConnection) new URL("https://api.country.is/").openConnection(px);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(15000);
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    String l;
+                    while ((l = r.readLine()) != null) sb.append(l);
+                    cc = new org.json.JSONObject(sb.toString()).optString("country", "");
+                }
+            } catch (Exception ignored) {
+                exitAt = System.currentTimeMillis() - 45_000; // не вышло — повторить через 15 с
+            }
+            exitCc = cc;
+        }, "obhod-exit").start();
     }
 
     /** Реальный внешний IP и страна. Приложение исключено из VPN, поэтому запрос идёт напрямую. */

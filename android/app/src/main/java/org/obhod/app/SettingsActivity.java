@@ -24,7 +24,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /** Настройки: маршрут, запасной путь (WARP/Tor), мосты Tor, приложения мимо «Обхода», журнал. */
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends BaseActivity {
     private Spinner route, heavy, bridges, country;
     private TextView customBox;
     private View customRow;

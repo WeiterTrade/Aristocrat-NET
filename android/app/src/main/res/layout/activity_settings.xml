@@ -10,13 +10,15 @@
         android:orientation="vertical"
         android:padding="20dp">
 
+        <!-- Заголовок — в верхней панели экрана (BaseActivity) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/settings"
             android:textColor="@color/text"
             android:textSize="22sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -163,7 +165,7 @@
                 android:layout_marginTop="6dp"
                 android:minHeight="48dp"
                 android:text="@string/keep_local"
-                android:textColor="#FFFFFF" />
+                android:textColor="@color/text" />
 
             <CheckBox
                 android:id="@+id/geoTor"
@@ -171,7 +173,7 @@
                 android:layout_height="wrap_content"
                 android:minHeight="48dp"
                 android:text="@string/geo_tor"
-                android:textColor="#FFFFFF" />
+                android:textColor="@color/text" />
 
             <TextView
                 android:id="@+id/appsInfo"
@@ -179,7 +181,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:text="@string/apps_hint"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/text"
                 android:textSize="13sp" />
 
             <LinearLayout
@@ -243,7 +245,7 @@
                 android:layout_marginTop="6dp"
                 android:minHeight="48dp"
                 android:text="@string/ads_block"
-                android:textColor="#FFFFFF" />
+                android:textColor="@color/text" />
 
             <TextView
                 android:layout_width="match_parent"

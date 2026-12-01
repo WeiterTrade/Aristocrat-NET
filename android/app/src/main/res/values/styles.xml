@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Только тема. Цвета — в colors.xml (в этом файле их быть не должно). -->
+<!-- Дневная тема. Ночная — values-night/styles.xml. Цвета — в colors.xml.
+     Без системной верхней панели: у каждого экрана своя (BaseActivity). -->
 <resources>
-    <style name="AppTheme" parent="android:Theme.DeviceDefault">
+    <style name="AppTheme" parent="android:Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/grad</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
