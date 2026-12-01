@@ -126,15 +126,87 @@
   .modal .card { max-width:400px; width:100%; background:linear-gradient(var(--grad),var(--bg)); border:1px solid var(--line); border-radius:18px; padding:20px; }
   .modal p { margin:8px 0; font-size:13px; color:var(--text); }
   .modal .hint { color:var(--steel); }
+
+  /* ---- Темы: ночная «Орбита» (по умолчанию) и дневная ---- */
+  body.light { --bg:#FBF7EE; --grad:#EFE6D2; --deep:#1E3F7A; --royal:#1E63D3; --sky:#1E63D3; --light:#4A5A7A;
+               --gold:#C9A032; --goldl:#8A6A1A; --steel:#6B7690; --dgray:#E9E2D0; --card:#FFFFFF; --hover:#F1E8D2;
+               --line:#E6DCC4; --text:#13254A; }
+  body.light .top { background:rgba(251,247,238,.92); }
+  body.light .status { background:#fff; color:var(--light); box-shadow:0 4px 14px rgba(0,0,0,.05); }
+  body.light .status b { color:var(--text); }
+  body.light .sw.on::after { background:#fff; }
+  body.light .modal .card { background:linear-gradient(#fff, var(--bg)); }
+  body.light .modal { background:rgba(40,40,30,.35); }
+  body.light .btn { color:#fff; }
+  body.light .toast { color:#fff; background:#1E3F7A; }
+  body.home { background:
+      radial-gradient(1px 1px at 8% 12%, #fff, transparent), radial-gradient(1px 1px at 91% 9%, #fff, transparent),
+      radial-gradient(1.5px 1.5px at 78% 84%, #fff, transparent), radial-gradient(1px 1px at 18% 68%, #fff, transparent),
+      radial-gradient(1px 1px at 46% 16%, #cfe, transparent), radial-gradient(1px 1px at 14% 42%, #fff, transparent),
+      radial-gradient(1px 1px at 93% 50%, #fff, transparent), radial-gradient(1px 1px at 62% 94%, #fff, transparent),
+      radial-gradient(1px 1px at 33% 88%, #fff, transparent), radial-gradient(1px 1px at 70% 30%, #bfe8ff, transparent),
+      radial-gradient(circle at 50% 45%, #0D1F45 0%, #070E22 55%, #03060F 100%) fixed; }
+  body.home.light { background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 440 260' preserveAspectRatio='none'%3E%3Cpath d='M0 80 Q110 20 220 70 T440 60 L440 260 L0 260Z' fill='%23e6d9bb'/%3E%3Cpath d='M0 140 Q120 90 240 140 T440 130 L440 260 L0 260Z' fill='%23dccca6'/%3E%3C/svg%3E") bottom/100% 32% no-repeat fixed,
+      linear-gradient(180deg, #FBF7EE, #EFE6D2) fixed; }
+  .hdr { position:absolute; top:12px; left:14px; right:12px; display:flex; align-items:center; justify-content:space-between; }
+  .hdr .brand, .hdr .about-link { position:static; }
+  .hdr .right { display:flex; align-items:center; gap:8px; }
+  .themebtn { width:36px; height:36px; border-radius:50%; border:1px solid var(--sky); background:rgba(77,168,255,.14);
+              color:var(--goldl); font-size:17px; line-height:1; cursor:pointer; }
+  body.light .themebtn { background:#fff; border-color:#e2d6b8; color:#13254A; box-shadow:0 3px 10px rgba(0,0,0,.08); }
+  .brand .a { color:var(--text); } .brand .n { color:#00E5FF; }
+  body.light .brand .n { color:#B8902A; }
+  body.light .gear { background:#fff; border-color:#e2d6b8; color:#13254A; }
+  body.light .ip { background:#fff; border-color:transparent; box-shadow:0 4px 14px rgba(0,0,0,.08); }
+  body.light .state { color:var(--text); } body.light .state.on { color:var(--text); }
+  body.light .lanbtn { background:#fff; }
+  body.light .lanbtn.on { background:#F1E8D2; color:#8A6A1A; }
+  .orbitwrap { position:relative; width:280px; height:280px; display:flex; align-items:center; justify-content:center; flex:none; }
+  .orbitwrap svg { position:absolute; inset:0; pointer-events:none; }
+  .orbitwrap .front { z-index:2; }
+  .power { width:184px; height:184px; position:relative; z-index:1; background:radial-gradient(circle at 35% 30%, #5A6B8A, #2A3A5E 45%, #141B2E 80%);
+           box-shadow:inset -20px -20px 50px rgba(0,0,0,.5); font-size:20px; }
+  .power.on, .power.busy { background:radial-gradient(circle at 35% 30%, #7cc4ff, #1E63D3 45%, #0B2D6B 80%);
+           box-shadow:0 0 70px rgba(77,168,255,.6), inset -20px -20px 50px rgba(0,0,0,.5); }
+  .orbitwrap .dash { stroke:rgba(123,140,167,.4); } .orbitwrap .ring { stroke:rgba(123,140,167,.55); }
+  .orbitwrap .sat { fill:#7B8CA7; }
+  .orbitwrap.on .dash { stroke:rgba(212,175,55,.5); } .orbitwrap.on .ring { stroke:rgba(0,229,255,.75); }
+  .orbitwrap.on .sat.c { fill:#00E5FF; filter:drop-shadow(0 0 5px #00E5FF); } .orbitwrap.on .sat.g { fill:#D4AF37; filter:drop-shadow(0 0 5px #D4AF37); }
+  body.light .orbitwrap svg { display:none; }
+  body.light .power { width:210px; height:210px; color:#F7E7B8; text-shadow:none; letter-spacing:1px;
+           background:radial-gradient(circle at 35% 30%, #8E9AB2, #667592 50%, #4A5874);
+           box-shadow:0 20px 40px rgba(11,32,73,.3), 0 0 0 10px #fff, 0 0 0 12px #B9B2A0; }
+  body.light .power.on, body.light .power.busy { background:linear-gradient(160deg, #1E3F7A, #0B2049);
+           box-shadow:0 20px 40px rgba(11,32,73,.35), 0 0 0 10px #fff, 0 0 0 12px #D4AF37; }
+  /* Маршрут Edward Version */
+  .route { width:100%; margin:44px 0 2px; border-radius:18px; border:1px solid var(--line); background:rgba(17,26,51,.7); padding:6px 4px 8px; }
+  body.light .route { background:rgba(255,255,255,.8); box-shadow:0 6px 20px rgba(0,0,0,.06); }
+  .route svg { width:100%; height:auto; display:block; }
+  .route .rs { display:flex; justify-content:space-between; padding:0 12px; font-size:11.5px; color:var(--steel); }
+  #home.edward { justify-content:flex-start; padding-top:18px; }
+  #home.edward .orbitwrap { width:240px; height:240px; margin-top:4px; }
+  #home.edward .power { width:158px; height:158px; }
+  body.light #home.edward .power { width:180px; height:180px; }
+  #home.edward .state { margin-top:8px; }
 </style>
 </head>
 <body class="home">
 
 <!-- Главный экран -->
 <section id="home">
-  <div class="brand"><img src="/logo.png" alt=""><span class="a">Aristocrat</span><span class="n">NET</span></div>
-  <button class="about-link" id="aboutBtn">О программе</button>
-  <button class="power" id="power">Включить</button>
+  <div class="hdr">
+    <div class="brand"><img src="/logo.png" alt=""><span class="a">Aristocrat</span><span class="n">NET</span></div>
+    <div class="right"><button class="themebtn" id="themeBtn" title="Дневная или ночная тема" aria-label="Тема">☀</button><button class="about-link" id="aboutBtn">О программе</button></div>
+  </div>
+  <div class="route hidden" id="route"></div>
+  <div class="orbitwrap" id="orbit">
+    <svg viewBox="0 0 280 280"><circle class="dash" cx="140" cy="140" r="126" fill="none" stroke-width="1.2" stroke-dasharray="5 5"/>
+      <path class="ring" d="M3 140 A137 45 0 0 1 277 140" fill="none" stroke-width="1.6" transform="rotate(-18 140 140)"/></svg>
+    <button class="power" id="power">Включить</button>
+    <svg class="front" viewBox="0 0 280 280"><g transform="rotate(-18 140 140)"><path class="ring" d="M3 140 A137 45 0 0 0 277 140" fill="none" stroke-width="1.8"/>
+      <circle class="sat c" cx="5" cy="140" r="5"/><circle class="sat g" cx="275" cy="140" r="5"/></g></svg>
+  </div>
   <div class="state" id="state">Выключено</div>
   <div class="sub" id="sub"></div>
   <div class="ip" id="ip">Ваш IP: <b>…</b></div>
@@ -208,6 +280,14 @@ function toast(t) { const d = document.createElement('div'); d.className = 'toas
 
 // ---------- главный экран ----------
 function renderHome(s) {
+  const light = (s.settings || {}).theme === 'light';
+  document.body.classList.toggle('light', light);
+  $('themeBtn').textContent = light ? '☾' : '☀';
+  $('themeBtn').title = light ? 'Ночная тема' : 'Дневная тема';
+  $('orbit').className = 'orbitwrap' + (s.on || busy ? ' on' : '');
+  $('home').classList.toggle('edward', !!s.edward);
+  $('route').classList.toggle('hidden', !s.edward);
+  if (s.edward) $('route').innerHTML = routeHtml(s.edward, light);
   const p = $('power');
   p.className = 'power' + (busy ? ' busy' : s.on ? ' on' : '');
   p.textContent = busy ? '…' : s.on ? 'Выключить' : 'Включить';
@@ -235,6 +315,40 @@ function renderHome(s) {
   $('ant').classList.toggle('hidden', !(d.build && d.mode));
   $('ant').classList.toggle('on', !!d.share);
   $('ant').title = 'Раздача интернета: ' + (d.status || '');
+}
+
+// Маршрут Edward Version: Телефон → Сервер (Москва) → Старый (Казахстан) → Интернет.
+// Верхние стрелки — запрос, нижние — ответ; узел не на связи — серый, стрелки пунктиром.
+function routeHtml(r, light) {
+  const srv = r.on && r.moscow && r.server === 'ready', cc = (r.exit_cc || '').toUpperCase(), ex = srv && cc === 'KZ';
+  const req = light ? '#1E63D3' : '#00E5FF', off = light ? '#C4C0B4' : '#4A5570', txt = light ? '#13254A' : '#EEF3FB',
+        mut = light ? '#6B7690' : '#9fb3d6', fill = light ? '#fff' : '#0f1b36', gold = '#D4AF37';
+  const arr = (x1, x2, ok) => {
+    const a = ok ? '' : ' stroke-dasharray="4 4"', c1 = ok ? req : off, c2 = ok ? gold : off;
+    return `<line x1="${x1}" y1="38" x2="${x2 - 6}" y2="38" stroke="${c1}" stroke-width="2"${a}/><path d="M${x2} 38 L${x2 - 7} 34 L${x2 - 7} 42Z" fill="${c1}"/>` +
+           `<line x1="${x1 + 6}" y1="54" x2="${x2}" y2="54" stroke="${c2}" stroke-width="2"${a}/><path d="M${x1} 54 L${x1 + 7} 50 L${x1 + 7} 58Z" fill="${c2}"/>`;
+  };
+  const lbl = (x, a, b, g) => `<text x="${x}" y="98" text-anchor="middle" font-size="12" font-weight="600" fill="${g ? (light ? '#9a7420' : '#F7E7B8') : txt}">${a}</text>` +
+                              `<text x="${x}" y="112" text-anchor="middle" font-size="10" fill="${mut}">${b}</text>`;
+  const ic = srv ? txt : off;
+  const svg = `<svg viewBox="0 0 400 118">
+    ${arr(64, 118, srv)}${arr(176, 230, ex)}${arr(286, 334, ex)}
+    <g transform="translate(30,20)"><rect width="30" height="52" rx="6" fill="${fill}" stroke="${r.on ? req : off}" stroke-width="2"/><rect x="4" y="7" width="22" height="34" rx="2" fill="${r.on ? req : off}" opacity=".35"/><circle cx="15" cy="46" r="2.2" fill="${r.on ? req : off}"/></g>
+    <g transform="translate(124,17)">${[0, 20, 40].map(y => `<rect y="${y}" width="46" height="17" rx="4" fill="${fill}" stroke="${ic}" stroke-width="1.8"/><circle cx="9" cy="${y + 8.5}" r="2.5" fill="${srv ? '#3ddc84' : off}"/><line x1="19" y1="${y + 8.5}" x2="38" y2="${y + 8.5}" stroke="${ic}" stroke-width="1.5"/>`).join('')}</g>
+    <g transform="translate(241,13)"><rect width="34" height="64" rx="9" fill="${ex ? '#f4f4f2' : (light ? '#E4E0D6' : '#3A4258')}" stroke="${light ? '#d6d6d2' : '#9aa3b5'}" stroke-width="1.5"/>
+      <text x="17" y="14" text-anchor="middle" font-size="6.5" font-weight="700" fill="#555">TELE2</text><circle cx="17" cy="29" r="6" fill="none" stroke="#bbb"/><text x="17" y="31.5" text-anchor="middle" font-size="5.5" fill="#999">5G</text>
+      ${[44, 51, 58].map(y => `<circle cx="17" cy="${y}" r="2" fill="${ex ? '#19d3e6' : '#9aa3b5'}"/>`).join('')}</g>
+    <g transform="translate(364,46)" fill="none" stroke="${ic}"><circle r="25" fill="${fill}" stroke-width="1.8"/><ellipse rx="11" ry="25" stroke-width="1.4"/><line x1="-25" x2="25" stroke-width="1.4"/><path d="M-21 -13 Q0 -7 21 -13 M-21 13 Q0 7 21 13" stroke-width="1.2"/></g>
+    ${lbl(45, 'Телефон', 'Чукотка')}${lbl(147, 'Сервер', 'Москва')}${lbl(258, 'Старый', 'Казахстан', 1)}${lbl(364, 'Интернет', 'сайты')}
+  </svg>`;
+  let mid;
+  if (!r.on) mid = 'обход выключен';
+  else if (!r.moscow) mid = 'маршрут не «Ебаная Чукотка»';
+  else if (r.server === 'down') mid = 'сервер недоступен';
+  else if (!srv) mid = 'подключаюсь к серверу…';
+  else if (!cc) mid = 'проверяю выход…';
+  else mid = ex ? 'все узлы на связи' : 'Старый не на связи — выход через сервер';
+  return svg + `<div class="rs"><span>${srv && r.rtt ? r.rtt + ' мс' : ''}</span><span>${mid}</span><span>${srv && cc ? 'IP: ' + esc(cc) : ''}</span></div>`;
 }
 
 // ---------- страницы настроек ----------
@@ -651,6 +765,12 @@ $('power').onclick = async () => {
 $('gear').onclick = () => go('root');
 $('back').onclick = back;
 $('aboutBtn').onclick = () => $('about').classList.remove('hidden');
+$('themeBtn').onclick = async () => {
+  if (!S) return;
+  const light = (S.settings || {}).theme === 'light';
+  document.body.classList.toggle('light', !light);
+  try { render(await api('settings', Object.assign({}, S.settings, { theme: light ? '' : 'light' }))); } catch (e) { toast(e.message); }
+};
 $('aboutClose').onclick = () => $('about').classList.add('hidden');
 $('about').onclick = e => { if (e.target.id === 'about') $('about').classList.add('hidden'); };
 document.onkeydown = e => { if (e.key === 'Escape') { if (!$('about').classList.contains('hidden')) $('about').classList.add('hidden'); else back(); } };

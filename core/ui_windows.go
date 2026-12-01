@@ -152,6 +152,8 @@ func (g *gdiText) measure(hdc win.HDC, text string, f win.HFONT) (int, int) {
 // Сглаженная графика (фон, кнопка-глобус, плашка IP, кнопка настроек).
 
 type sceneKey struct {
+	light      bool
+	route      routeView
 	w, h       int
 	state      string
 	view       string
@@ -201,6 +203,10 @@ func fbm(x, y float64) float64 {
 
 // sky рисует фон: небо с мягкими лучами, расходящимися от (cx, cy).
 func sky(img *image.RGBA, cx, cy float64) {
+	if themeLight {
+		skyDay(img)
+		return
+	}
 	b := img.Bounds()
 	maxd := math.Hypot(float64(b.Dx()), float64(b.Dy())) * 0.62
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -208,10 +214,9 @@ func sky(img *image.RGBA, cx, cy float64) {
 			dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
 			r := math.Hypot(dx, dy) / maxd
 			col := lerp(cSkyCenter, cSkyEdge, math.Sqrt(clamp01(r)))
-			ray := math.Pow(math.Max(0, math.Cos(math.Atan2(dy, dx)*18)), 8) * 0.22 * math.Max(0, 1-r*1.1)
-			col = lerp(col, cSky, ray)
-			if h := hash2(x*7+3, y*13+5); h > 0.9993 { // звёзды
-				col = lerp(col, cLight, 0.5)
+			// «Орбита»: космос со звёздами (без лучей)
+			if h := hash2(x*7+3, y*13+5); h > 0.9990 {
+				col = lerp(col, rgb{0xFF, 0xFF, 0xFF}, 0.35+0.5*(h-0.9990)/0.001)
 			}
 			i := img.PixOffset(x, y)
 			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = col.r, col.g, col.b, 255
@@ -441,12 +446,14 @@ type nativeUI struct {
 
 	aboutFromSettings bool
 	toast             string
+	themeInit         bool   // палитра темы уже выставлена
 	updNotified       string // о какой новой версии уже сообщили
 	toastAt           time.Time
 }
 
 func runDesktopUI(a *App, url string, show bool, quit func(), done <-chan struct{}) {
 	u := &nativeUI{a: a, quit: quit, view: viewHome, txt: gdiText{fonts: map[fontKey]win.HFONT{}}, logoBmp: map[string]*walk.Bitmap{}}
+	u.syncTheme() // тема из настроек — до первой отрисовки
 	if img, _, err := image.Decode(bytes.NewReader(logoPNG)); err == nil {
 		u.logoImg = img
 	}
@@ -955,6 +962,12 @@ func (u *nativeUI) layout(w, h int) {
 	if cy-d/2 < int(56*s) {
 		cy = int(56*s) + d/2
 	}
+	if edition == "edward" { // сверху — маршрут; кнопка поменьше и ниже
+		d = int(190 * s)
+		if min := u.routeRect(w).Y + u.routeRect(w).Height + d/2 + int(42*s); cy < min {
+			cy = min
+		}
+	}
 	u.rBtn = walk.Rectangle{X: w/2 - d/2, Y: cy - d/2, Width: d, Height: d}
 	g := int(48 * s)
 	u.rGear = walk.Rectangle{X: int(16 * s), Y: h - g - int(16*s), Width: g, Height: g}
@@ -1034,7 +1047,8 @@ func (u *nativeUI) drawHome(o *offscreen, b walk.Rectangle) {
 	shareLbl, recvLbl, shareOn, recvOn := u.lanLabels()
 
 	// Фон и фигуры — одной сглаженной картинкой (пересчитывается только при изменениях).
-	key := sceneKey{w: b.Width, h: b.Height, state: state, view: u.view, pill: u.rPill, gear: u.rGear, btn: u.rBtn}
+	rv, hasRoute := u.routeInfo()
+	key := sceneKey{light: themeLight, route: rv, w: b.Width, h: b.Height, state: state, view: u.view, pill: u.rPill, gear: u.rGear, btn: u.rBtn}
 	if u.sceneImg == nil || key != u.sceneKey {
 		img := u.sceneImg
 		if img == nil || img.Bounds().Dx() != b.Width || img.Bounds().Dy() != b.Height {
@@ -1042,9 +1056,19 @@ func (u *nativeUI) drawHome(o *offscreen, b walk.Rectangle) {
 		}
 		if u.view == viewHome {
 			u.copySky(img, u.rBtn.X+u.rBtn.Width/2, u.rBtn.Y+u.rBtn.Height/2)
-			planet(img, u.rBtn, int(16*s), state != "off", state == "busy")
+			if hasRoute {
+				u.drawRoute(img, u.routeRect(b.Width), rv)
+			}
+			if themeLight {
+				dayButton(img, u.rBtn, state != "off", state == "busy")
+			} else {
+				orbitRing(img, u.rBtn, state != "off", false, s)
+				planet(img, u.rBtn, int(16*s), state != "off", state == "busy")
+				orbitRing(img, u.rBtn, state != "off", true, s)
+			}
 			roundRect(img, u.rPill, float64(pillH)/2, cCard, cPillLine)
 			circleShape(img, u.rGear, cCard, cLine)
+			u.drawThemeButton(img)
 		} else {
 			lp := int(210 * s)
 			ly := int(16 * s)
@@ -1083,8 +1107,12 @@ func (u *nativeUI) drawHome(o *offscreen, b walk.Rectangle) {
 		return
 	}
 
-	// «О программе»
+	// «О программе», кнопка темы и маршрут Edward Version
 	u.txt.draw(hdc, "О программе", u.txt.font("Segoe UI", int(14*s), false), cOnSky, u.rAbout, dtRight|dtVCenter|dtSingle)
+	u.drawThemeGlyph(hdc, s)
+	if hasRoute {
+		u.drawRouteText(hdc, u.routeRect(b.Width), rv)
+	}
 
 	// Надпись на кнопке
 	label := "Включить"
@@ -1096,8 +1124,12 @@ func (u *nativeUI) drawHome(o *offscreen, b walk.Rectangle) {
 	fBtn := u.txt.font("Segoe UI Semibold", int(23*s), false)
 	sh := u.rBtn
 	sh.X, sh.Y = sh.X+int(math.Max(1, s)), sh.Y+int(math.Max(1, 2*s))
-	u.txt.draw(hdc, label, fBtn, cBg, sh, dtCenter|dtVCenter|dtSingle)
-	u.txt.draw(hdc, label, fBtn, cWhite, u.rBtn, dtCenter|dtVCenter|dtSingle)
+	if themeLight { // дневная кнопка: золотистая надпись на тёмно-синем, без тени
+		u.txt.draw(hdc, label, fBtn, rgb{0xF7, 0xE7, 0xB8}, u.rBtn, dtCenter|dtVCenter|dtSingle)
+	} else {
+		u.txt.draw(hdc, label, fBtn, rgb{0x0A, 0x0F, 0x1F}, sh, dtCenter|dtVCenter|dtSingle)
+		u.txt.draw(hdc, label, fBtn, cWhite, u.rBtn, dtCenter|dtVCenter|dtSingle)
+	}
 
 	// Состояние
 	stText, stCol := "Выключено", cOnSky
@@ -1223,6 +1255,8 @@ func (u *nativeUI) homeDown(x, y int, button walk.MouseButton) {
 		u.shareClick()
 	case inRect(u.rRecv, x, y):
 		u.recvClick()
+	case inCircle(u.themeRect(), x, y):
+		u.toggleTheme()
 	case inRect(u.rAbout, x, y):
 		u.setView(viewAbout)
 	}
@@ -1233,7 +1267,7 @@ func (u *nativeUI) homeMove(x, y int, _ walk.MouseButton) {
 		u.hover = 0
 		u.title.Invalidate()
 	}
-	if u.view == viewHome && (inCircle(u.rBtn, x, y) || inCircle(u.rGear, x, y) || inRect(u.rAbout, x, y) ||
+	if u.view == viewHome && (inCircle(u.rBtn, x, y) || inCircle(u.rGear, x, y) || inRect(u.rAbout, x, y) || inCircle(u.themeRect(), x, y) ||
 		inRect(u.rShare, x, y) || inRect(u.rRecv, x, y) || (u.rIP6.Width > 0 && inRect(u.rIP6, x, y)) ||
 		(u.showAnt() && inCircle(u.antRect(), x, y))) {
 		u.home.SetCursor(walk.CursorHand())

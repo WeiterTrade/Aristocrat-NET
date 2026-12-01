@@ -96,6 +96,7 @@ type Settings struct {
 	BridgesAsked  bool              `json:"bridges_asked"`             // при первом запуске уже предлагали получить мосты
 	CloseAction   string            `json:"close_action"`              // крестик окна: "" — спрашивать, tray — в трей, quit — выход
 	DetailLog     bool              `json:"detail_log"`                // подробный журнал: строка на каждое соединение
+	Theme         string            `json:"theme,omitempty"`           // тема: "" (ночная «Орбита») | light (дневная)
 	DevMode       bool              `json:"dev_mode,omitempty"`        // сборка разработчика: режим разработчика включён (по паролю)
 	DevDirect     bool              `json:"dev_direct,omitempty"`      // сборка разработчика: раздача включена
 	DevExit       bool              `json:"dev_exit,omitempty"`        // сборка разработчика: этот компьютер — выход в интернет для сервера
@@ -313,6 +314,10 @@ func (a *App) applySettings(s Settings) error {
 	a.s.KeepLocal, a.s.GeoTor, a.s.AdBlock, a.s.CloseAction = s.KeepLocal, s.GeoTor, s.AdBlock, s.CloseAction
 	a.s.DetailLog = s.DetailLog
 	a.detailOn.Store(s.DetailLog)
+	if s.Theme != "light" {
+		s.Theme = ""
+	}
+	a.s.Theme = s.Theme
 	a.s.Bridges, a.s.CustomBridges, a.s.Heavy, a.s.TorCountry = s.Bridges, s.CustomBridges, s.Heavy, s.TorCountry
 	a.mu.Unlock()
 	a.eng.Mode.Store(s.Mode)
@@ -667,6 +672,7 @@ func (a *App) state() map[string]any {
 		"version":     versionLabel(),
 		"developer":   developerCredit(),
 		"update":      updateState(),
+		"edward":      a.routeState(),
 	}
 }
 
