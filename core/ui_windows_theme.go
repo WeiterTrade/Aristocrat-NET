@@ -387,18 +387,11 @@ func (u *nativeUI) drawRoute(img *image.RGBA, r walk.Rectangle, rv routeView) {
 			lineAA(img, x1+7*s-k, iy+7*s-(4*s-k), x1+7*s-k, iy+7*s+(4*s-k), 1, c2)
 		}
 	}
-	arrows(x[0]+20*s, x[1]-26*s, sOk)
+	arrows(x[0]+27*s, x[1]-26*s, sOk)
 	arrows(x[1]+26*s, x[2]-20*s, eOk)
 	arrows(x[2]+20*s, x[3]-26*s, eOk)
-	// телефон
-	pc := req
-	if !rv.on {
-		pc = off
-	}
-	ph := walk.Rectangle{X: int(x[0] - 15*s), Y: int(iy - 26*s), Width: int(30 * s), Height: int(52 * s)}
-	roundRect(img, ph, 6*s, fill, pc)
-	roundRect(img, walk.Rectangle{X: ph.X + int(4*s), Y: ph.Y + int(7*s), Width: ph.Width - int(8*s), Height: int(34 * s)}, 2*s, lerp(fill, pc, 0.35), lerp(fill, pc, 0.35))
-	drawRingA(img, x[0], iy+20.5*s, 0, 2.2*s, 0, 0, pc, 1)
+	// Чукотка: айсберг под северным сиянием (вместо телефона — Edward Version бывает и на компьютере)
+	chukotkaIcon(img, x[0], iy, rv.on, s)
 	// сервер
 	sc, led := cText, ok
 	if !sOk {
@@ -455,7 +448,7 @@ func (u *nativeUI) drawRouteText(hdc win.HDC, r walk.Rectangle, rv routeView) {
 	if themeLight {
 		gold = rgb{0x9A, 0x74, 0x20}
 	}
-	names := [4][2]string{{"Телефон", "Чукотка"}, {"Сервер", "Москва"}, {"Старый", "Казахстан"}, {"Интернет", "сайты"}}
+	names := [4][2]string{{"Вы", "Чукотка"}, {"Сервер", "Москва"}, {"Старый", "Казахстан"}, {"Интернет", "сайты"}}
 	for i, n := range names {
 		col := cText
 		if i == 2 {
@@ -476,4 +469,109 @@ func (u *nativeUI) drawRouteText(hdc win.HDC, r walk.Rectangle, rv routeView) {
 	u.txt.draw(hdc, rv.left, fb, cSteel, by, dtLeft|dtSingle)
 	u.txt.draw(hdc, rv.center, fb, cSteel, by, dtCenter|dtSingle)
 	u.txt.draw(hdc, rv.right, fb, cSteel, by, dtRight|dtSingle)
+}
+
+// chukotkaIcon — айсберг под северным сиянием; координаты рисунка 50×64 с центром (45;46).
+func chukotkaIcon(img *image.RGBA, cx, cy float64, ok bool, s float64) {
+	P := func(x, y float64) (float64, float64) { return cx + (x-45)*s, cy + (y-46)*s }
+	gray := rgb{0x5A, 0x65, 0x80} // как остальные узлы не на связи
+	if themeLight {
+		gray = rgb{0xC4, 0xC0, 0xB4}
+	}
+	pick := func(c rgb) rgb {
+		if ok {
+			return c
+		}
+		return gray
+	}
+	quad := func(pts [][2]float64, w float64, colAt func(t float64) rgb) { // цепочка квадратичных кривых
+		for i := 0; i+2 < len(pts); i += 2 {
+			x0, y0 := P(pts[i][0], pts[i][1])
+			qx, qy := P(pts[i+1][0], pts[i+1][1])
+			x1, y1 := P(pts[i+2][0], pts[i+2][1])
+			px, py := x0, y0
+			for k := 1; k <= 16; k++ {
+				t := float64(k) / 16
+				nx := (1-t)*(1-t)*x0 + 2*(1-t)*t*qx + t*t*x1
+				ny := (1-t)*(1-t)*y0 + 2*(1-t)*t*qy + t*t*y1
+				lineAA(img, px, py, nx, ny, w*s, colAt((float64(i)+t*2)/float64(len(pts)-1)))
+				px, py = nx, ny
+			}
+		}
+	}
+	// северное сияние
+	quad([][2]float64{{21, 31}, {30, 19}, {40, 27}, {50, 35}, {60, 22}, {70, 9}, {70, 25}}, 4, func(t float64) rgb {
+		return pick(lerp(rgb{0x3D, 0xFF, 0xB0}, rgb{0x00, 0xE5, 0xFF}, t))
+	})
+	quad([][2]float64{{23, 38}, {33, 28}, {43, 34}, {53, 40}, {69, 31}}, 2, func(float64) rgb {
+		return pick(rgb{0x5C, 0xB8, 0xA8})
+	})
+	// айсберг
+	ice := [][2]float64{{25, 64}, {32, 47}, {37, 52}, {45, 36}, {53, 49}, {58, 44}, {66, 64}}
+	pts := make([][2]float64, len(ice))
+	for i, p := range ice {
+		pts[i][0], pts[i][1] = P(p[0], p[1])
+	}
+	polyFill(img, pts, func(y float64) rgb {
+		t := clamp01((y - (cy - 10*s)) / (28 * s))
+		return pick(lerp(rgb{0xFF, 0xFF, 0xFF}, rgb{0xCF, 0xEA, 0xFF}, t))
+	})
+	face := [][2]float64{{45, 36}, {53, 49}, {49, 64}, {44, 64}}
+	fp := make([][2]float64, len(face))
+	for i, p := range face {
+		fp[i][0], fp[i][1] = P(p[0], p[1])
+	}
+	polyFill(img, fp, func(float64) rgb { return pick(rgb{0xBF, 0xE3, 0xFF}) })
+	edge := rgb{0x9F, 0xD3, 0xFF}
+	if themeLight {
+		edge = rgb{0x6F, 0xA8, 0xD8}
+	}
+	for i := range pts {
+		j := (i + 1) % len(pts)
+		lineAA(img, pts[i][0], pts[i][1], pts[j][0], pts[j][1], 1.2*s, pick(edge))
+	}
+	// вода
+	quad([][2]float64{{21, 66}, {26, 63}, {31, 66}, {36, 69}, {41, 66}, {46, 63}, {51, 66}, {56, 69}, {61, 66}, {66, 63}, {70, 66}}, 2,
+		func(float64) rgb { return pick(rgb{0x4D, 0xA8, 0xFF}) })
+	quad([][2]float64{{25, 71}, {30, 68}, {35, 71}, {40, 74}, {45, 71}, {50, 68}, {55, 71}, {60, 74}, {66, 71}}, 1.5,
+		func(float64) rgb { return pick(rgb{0x4D, 0x90, 0xD8}) })
+}
+
+// polyFill — сглаженная заливка многоугольника (цвет может зависеть от высоты).
+func polyFill(img *image.RGBA, pts [][2]float64, colAt func(y float64) rgb) {
+	minX, minY, maxX, maxY := pts[0][0], pts[0][1], pts[0][0], pts[0][1]
+	for _, p := range pts {
+		minX, maxX = math.Min(minX, p[0]), math.Max(maxX, p[0])
+		minY, maxY = math.Min(minY, p[1]), math.Max(maxY, p[1])
+	}
+	b := img.Bounds()
+	for y := int(minY) - 1; y <= int(maxY)+1; y++ {
+		if y < b.Min.Y || y >= b.Max.Y {
+			continue
+		}
+		for x := int(minX) - 1; x <= int(maxX)+1; x++ {
+			if x < b.Min.X || x >= b.Max.X {
+				continue
+			}
+			px, py := float64(x)+0.5, float64(y)+0.5
+			in := false
+			dmin := math.MaxFloat64
+			for i, j := 0, len(pts)-1; i < len(pts); j, i = i, i+1 {
+				xi, yi, xj, yj := pts[i][0], pts[i][1], pts[j][0], pts[j][1]
+				if (yi > py) != (yj > py) && px < (xj-xi)*(py-yi)/(yj-yi)+xi {
+					in = !in
+				}
+				dx, dy := xj-xi, yj-yi
+				t := clamp01(((px-xi)*dx + (py-yi)*dy) / math.Max(1e-9, dx*dx+dy*dy))
+				dmin = math.Min(dmin, math.Hypot(px-(xi+t*dx), py-(yi+t*dy)))
+			}
+			cov := 0.5 - dmin
+			if in {
+				cov = 0.5 + dmin
+			}
+			if c := clamp01(cov); c > 0 {
+				fillPx(img, x, y, colAt(py), c)
+			}
+		}
+	}
 }

@@ -10,7 +10,8 @@ import android.graphics.Typeface;
 import android.view.View;
 
 /**
- * Маршрут Edward Version (только в ней): Телефон (Чукотка) → Сервер (Москва) → Старый (Казахстан) → Интернет.
+ * Маршрут Edward Version (только в ней): Вы (Чукотка) → Сервер (Москва) → Старый (Казахстан) → Интернет.
+ * Первый значок — Чукотка (айсберг под северным сиянием): Edward Version бывает и на телефоне, и на компьютере.
  * Верхние стрелки — запрос, нижние — ответ. Узел, который сейчас не на связи, серый,
  * а стрелки к нему пунктирные: сразу видно, где обрыв.
  */
@@ -69,17 +70,17 @@ final class RouteView extends View {
         boolean sOk = on && server, eOk = sOk && exit, nOk = sOk;
         float[] x = {w * 0.13f, w * 0.38f, w * 0.63f, w * 0.88f};
         float iy = 46 * d; // центр значков
-        arrows(c, x[0] + 20 * d, x[1] - 26 * d, iy, sOk);
+        arrows(c, x[0] + 27 * d, x[1] - 26 * d, iy, sOk);
         arrows(c, x[1] + 26 * d, x[2] - 20 * d, iy, eOk);
         arrows(c, x[2] + 20 * d, x[3] - 26 * d, iy, eOk);
-        phone(c, x[0], iy, on);
+        chukotka(c, x[0], iy, on);
         server(c, x[1], iy, sOk);
         router(c, x[2], iy, eOk);
         globe(c, x[3], iy, nOk);
 
         p.setStyle(Paint.Style.FILL);
         p.setTextAlign(Paint.Align.CENTER);
-        label(c, x[0], "Телефон", "Чукотка", false);
+        label(c, x[0], "Вы", "Чукотка", false);
         label(c, x[1], "Сервер", "Москва", false);
         label(c, x[2], "Старый", "Казахстан", true);
         label(c, x[3], "Интернет", "сайты", false);
@@ -139,19 +140,83 @@ final class RouteView extends View {
         return dark ? 0xFF0F1B36 : 0xFFFFFFFF;
     }
 
-    private void phone(Canvas c, float x, float y, boolean ok) {
-        int col = ok ? cReq : cOff;
-        RectF r = new RectF(x - 15 * d, y - 26 * d, x + 15 * d, y + 26 * d);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(fill());
-        c.drawRoundRect(r, 6 * d, 6 * d, p);
-        p.setColor((col & 0x00FFFFFF) | 0x59000000);
-        c.drawRoundRect(new RectF(x - 11 * d, y - 19 * d, x + 11 * d, y + 15 * d), 2 * d, 2 * d, p);
-        p.setColor(col);
-        c.drawCircle(x, y + 20.5f * d, 2.2f * d, p);
+    /** Чукотка: айсберг под северным сиянием (координаты — из рисунка 50×64, центр 45;46). */
+    private void chukotka(Canvas c, float cx, float cy, boolean ok) {
+        c.save();
+        c.translate(cx - 45 * d, cy - 46 * d);
+        c.scale(d, d);
+        if (!ok) c.saveLayerAlpha(0, 0, 100, 100, 110);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(2 * d);
-        c.drawRoundRect(r, 6 * d, 6 * d, p);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        // северное сияние
+        Path au = new Path();
+        au.moveTo(21, 31);
+        au.quadTo(30, 19, 40, 27);
+        au.quadTo(50, 35, 60, 22);
+        au.quadTo(70, 9, 70, 25);
+        p.setStrokeWidth(4);
+        p.setShader(ok ? new android.graphics.LinearGradient(21, 0, 70, 0, 0xBF3DFFB0, 0xBF00E5FF, android.graphics.Shader.TileMode.CLAMP) : null);
+        if (!ok) p.setColor(0xFF8A94A8);
+        c.drawPath(au, p);
+        p.setShader(null);
+        Path au2 = new Path();
+        au2.moveTo(23, 38);
+        au2.quadTo(33, 28, 43, 34);
+        au2.quadTo(53, 40, 69, 31);
+        p.setStrokeWidth(2);
+        p.setColor(ok ? 0x737CFFD4 : 0x808A94A8);
+        c.drawPath(au2, p);
+        // айсберг
+        Path ice = new Path();
+        ice.moveTo(25, 64);
+        ice.lineTo(32, 47);
+        ice.lineTo(37, 52);
+        ice.lineTo(45, 36);
+        ice.lineTo(53, 49);
+        ice.lineTo(58, 44);
+        ice.lineTo(66, 64);
+        ice.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(ok ? new android.graphics.LinearGradient(0, 36, 0, 64, 0xFFFFFFFF, 0xFFCFEAFF, android.graphics.Shader.TileMode.CLAMP) : null);
+        if (!ok) p.setColor(0xFFB8BEC8);
+        c.drawPath(ice, p);
+        p.setShader(null);
+        Path f1 = new Path();
+        f1.moveTo(45, 36);
+        f1.lineTo(53, 49);
+        f1.lineTo(49, 64);
+        f1.lineTo(44, 64);
+        f1.close();
+        p.setColor(ok ? 0xFFBFE3FF : 0xFFA4AAB4);
+        c.drawPath(f1, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f);
+        p.setColor(ok ? (dark ? 0xFF9FD3FF : 0xFF6FA8D8) : 0xFF8A94A8);
+        c.drawPath(ice, p);
+        // вода
+        Path w = new Path();
+        w.moveTo(21, 66);
+        w.quadTo(26, 63, 31, 66);
+        w.quadTo(36, 69, 41, 66);
+        w.quadTo(46, 63, 51, 66);
+        w.quadTo(56, 69, 61, 66);
+        w.quadTo(66, 63, 70, 66);
+        p.setStrokeWidth(2);
+        p.setColor(ok ? 0xFF4DA8FF : 0xFF8A94A8);
+        c.drawPath(w, p);
+        Path w2 = new Path();
+        w2.moveTo(25, 71);
+        w2.quadTo(30, 68, 35, 71);
+        w2.quadTo(40, 74, 45, 71);
+        w2.quadTo(50, 68, 55, 71);
+        w2.quadTo(60, 74, 66, 71);
+        p.setStrokeWidth(1.5f);
+        p.setColor(ok ? 0x994DA8FF : 0x808A94A8);
+        c.drawPath(w2, p);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        if (!ok) c.restore();
+        c.restore();
     }
 
     private void server(Canvas c, float x, float y, boolean ok) {

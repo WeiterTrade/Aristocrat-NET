@@ -317,7 +317,21 @@ function renderHome(s) {
   $('ant').title = 'Раздача интернета: ' + (d.status || '');
 }
 
-// Маршрут Edward Version: Телефон → Сервер (Москва) → Старый (Казахстан) → Интернет.
+// Значок Чукотки (вместо телефона: Edward Version бывает и на компьютере) — айсберг под северным сиянием.
+function iceberg(on, light) {
+  const g = on ? '' : ' style="filter:grayscale(1);opacity:.45"';
+  const edge = light ? '#6FA8D8' : '#9FD3FF';
+  return `<g${g}><defs><linearGradient id="au" x1="0" x2="1"><stop offset="0" stop-color="#3DFFB0"/><stop offset="1" stop-color="#00E5FF"/></linearGradient>
+    <linearGradient id="icef" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#CFEAFF"/></linearGradient></defs>
+    <path d="M21 31 Q30 19 40 27 T60 22 T70 25" fill="none" stroke="url(#au)" stroke-width="4" stroke-linecap="round" opacity=".75"/>
+    <path d="M23 38 Q33 28 43 34 T69 31" fill="none" stroke="#7CFFD4" stroke-width="2" stroke-linecap="round" opacity=".45"/>
+    <path d="M25 64 L32 47 L37 52 L45 36 L53 49 L58 44 L66 64 Z" fill="url(#icef)" stroke="${edge}" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M45 36 L53 49 L49 64 L44 64 Z" fill="#BFE3FF"/><path d="M32 47 L37 52 L34 64 L30 64 Z" fill="#D8EEFF"/>
+    <path d="M21 66 Q26 63 31 66 T41 66 T51 66 T61 66 T70 66" fill="none" stroke="#4DA8FF" stroke-width="2" stroke-linecap="round"/>
+    <path d="M25 71 Q30 68 35 71 T45 71 T55 71 T66 71" fill="none" stroke="#4DA8FF" stroke-width="1.5" stroke-linecap="round" opacity=".6"/></g>`;
+}
+
+// Маршрут Edward Version: Вы (Чукотка) → Сервер (Москва) → Старый (Казахстан) → Интернет.
 // Верхние стрелки — запрос, нижние — ответ; узел не на связи — серый, стрелки пунктиром.
 function routeHtml(r, light) {
   const srv = r.on && r.moscow && r.server === 'ready', cc = (r.exit_cc || '').toUpperCase(), ex = srv && cc === 'KZ';
@@ -332,14 +346,14 @@ function routeHtml(r, light) {
                               `<text x="${x}" y="112" text-anchor="middle" font-size="10" fill="${mut}">${b}</text>`;
   const ic = srv ? txt : off;
   const svg = `<svg viewBox="0 0 400 118">
-    ${arr(64, 118, srv)}${arr(176, 230, ex)}${arr(286, 334, ex)}
-    <g transform="translate(30,20)"><rect width="30" height="52" rx="6" fill="${fill}" stroke="${r.on ? req : off}" stroke-width="2"/><rect x="4" y="7" width="22" height="34" rx="2" fill="${r.on ? req : off}" opacity=".35"/><circle cx="15" cy="46" r="2.2" fill="${r.on ? req : off}"/></g>
+    ${arr(72, 118, srv)}${arr(176, 230, ex)}${arr(286, 334, ex)}
+    ${iceberg(r.on, light)}
     <g transform="translate(124,17)">${[0, 20, 40].map(y => `<rect y="${y}" width="46" height="17" rx="4" fill="${fill}" stroke="${ic}" stroke-width="1.8"/><circle cx="9" cy="${y + 8.5}" r="2.5" fill="${srv ? '#3ddc84' : off}"/><line x1="19" y1="${y + 8.5}" x2="38" y2="${y + 8.5}" stroke="${ic}" stroke-width="1.5"/>`).join('')}</g>
     <g transform="translate(241,13)"><rect width="34" height="64" rx="9" fill="${ex ? '#f4f4f2' : (light ? '#E4E0D6' : '#3A4258')}" stroke="${light ? '#d6d6d2' : '#9aa3b5'}" stroke-width="1.5"/>
       <text x="17" y="14" text-anchor="middle" font-size="6.5" font-weight="700" fill="#555">TELE2</text><circle cx="17" cy="29" r="6" fill="none" stroke="#bbb"/><text x="17" y="31.5" text-anchor="middle" font-size="5.5" fill="#999">5G</text>
       ${[44, 51, 58].map(y => `<circle cx="17" cy="${y}" r="2" fill="${ex ? '#19d3e6' : '#9aa3b5'}"/>`).join('')}</g>
     <g transform="translate(364,46)" fill="none" stroke="${ic}"><circle r="25" fill="${fill}" stroke-width="1.8"/><ellipse rx="11" ry="25" stroke-width="1.4"/><line x1="-25" x2="25" stroke-width="1.4"/><path d="M-21 -13 Q0 -7 21 -13 M-21 13 Q0 7 21 13" stroke-width="1.2"/></g>
-    ${lbl(45, 'Телефон', 'Чукотка')}${lbl(147, 'Сервер', 'Москва')}${lbl(258, 'Старый', 'Казахстан', 1)}${lbl(364, 'Интернет', 'сайты')}
+    ${lbl(45, 'Вы', 'Чукотка')}${lbl(147, 'Сервер', 'Москва')}${lbl(258, 'Старый', 'Казахстан', 1)}${lbl(364, 'Интернет', 'сайты')}
   </svg>`;
   let mid;
   if (!r.on) mid = 'обход выключен';

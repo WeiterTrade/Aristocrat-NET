@@ -213,13 +213,15 @@ final class Updater {
      */
     static void autoInstall(Context c) {
         String v = available(c);
-        if (v == null || busy) return;
+        if (v == null || busy || !Prefs.get(c).getBoolean("auto_update", true)) return;
         long first = sp(c).getLong("upd_first_" + v, 0);
         if (first == 0) {
             sp(c).edit().putLong("upd_first_" + v, System.currentTimeMillis()).apply();
             return;
         }
-        if (System.currentTimeMillis() - first < AUTO_AFTER || Build.VERSION.SDK_INT < 31) return;
+        // Сразу, если обновлялись так раньше (Android больше не спрашивает); иначе — через сутки.
+        boolean trusted = Prefs.get(c).getBoolean("upd_trusted", false);
+        if ((!trusted && System.currentTimeMillis() - first < AUTO_AFTER) || Build.VERSION.SDK_INT < 31) return;
         ObhodVpnService.log("Автообновление: ставлю версию " + v);
         start(c.getApplicationContext(), t -> {
             if (t.startsWith("Не удалось")) ObhodVpnService.log("Автообновление: " + t);
@@ -295,7 +297,7 @@ final class Updater {
                 while ((n = in.read(b)) > 0) out.write(b, 0, n);
                 s.fsync(out);
             }
-            Prefs.get(c).edit().putBoolean("upd_silent", silent).apply();
+            Prefs.get(c).edit().putBoolean("upd_silent", silent).putBoolean("upd_session", true).apply();
             Intent cb = new Intent(c, UpdateReceiver.class).setAction(UpdateReceiver.ACTION_RESULT);
             int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
             s.commit(PendingIntent.getBroadcast(c, id, cb, fl).getIntentSender());

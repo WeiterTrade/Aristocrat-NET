@@ -19,6 +19,9 @@ public class UpdateReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
+            // Обновление поставило само приложение — дальше Android 12+ не будет спрашивать подтверждения.
+            if (Prefs.get(c).getBoolean("upd_session", false))
+                Prefs.get(c).edit().putBoolean("upd_trusted", true).putBoolean("upd_session", false).apply();
             if (Prefs.get(c).getBoolean("running", false) && VpnService.prepare(c) == null) {
                 Intent s = new Intent(c, ObhodVpnService.class);
                 try {

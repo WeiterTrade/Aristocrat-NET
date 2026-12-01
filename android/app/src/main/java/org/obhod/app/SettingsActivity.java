@@ -120,6 +120,9 @@ public class SettingsActivity extends BaseActivity {
         findViewById(R.id.sendBridges).setOnClickListener(v -> BridgeShare.send(this));
         bindCheck(R.id.keepLocal, "keep_local", Prefs.keepLocal(this));
         bindCheck(R.id.adBlock, "ad_block", Prefs.adBlock(this));
+        android.widget.CheckBox au = findViewById(R.id.autoUpdate); // без перезапуска обхода
+        au.setChecked(Prefs.get(this).getBoolean("auto_update", true));
+        au.setOnCheckedChangeListener((v, on) -> Prefs.get(this).edit().putBoolean("auto_update", on).apply());
         bindCheck(R.id.geoTor, "geo_tor", Prefs.geoTor(this));
         findViewById(R.id.apps).setOnClickListener(v -> pickApps());
         findViewById(R.id.warpReset).setOnClickListener(v -> {

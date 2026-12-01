@@ -239,6 +239,22 @@
                 android:textStyle="bold" />
 
             <CheckBox
+                android:id="@+id/autoUpdate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:minHeight="48dp"
+                android:text="Устанавливать обновления автоматически"
+                android:textColor="@color/text" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Android 12 и новее: один раз подтвердите установку, дальше обновления ставятся сами, без вопросов. На Android 11 и старше система всегда спрашивает."
+                android:textColor="@color/muted"
+                android:textSize="13sp" />
+
+            <CheckBox
                 android:id="@+id/adBlock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
