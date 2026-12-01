@@ -206,6 +206,7 @@ func (a *App) shareStart(bypass bool) error {
 		eng.Tor, eng.Warp, eng.Local, eng.Direct = a.eng.Tor, a.eng.Warp, a.eng.Local, a.eng.Direct
 	}
 	eng.Ads = a.ads
+	eng.Journal, eng.JournalOn, eng.JournalAs = a.jr.add, &a.detailOn, "раздача · "
 	eng.ServeLAN(ln)
 	lan.mu.Lock()
 	lan.shareLn, lan.shareEng, lan.bypass = ln, eng, bypass

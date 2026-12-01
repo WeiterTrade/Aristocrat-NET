@@ -130,6 +130,7 @@ func (d *DevServer) shareEngine(auth *ShareAuth) *Engine {
 	eng.Ads = a.ads
 	eng.BlockQUIC = true
 	eng.Share = auth
+	eng.Journal, eng.JournalOn, eng.JournalAs = a.jr.add, &a.detailOn, "сервер · "
 	return eng
 }
 

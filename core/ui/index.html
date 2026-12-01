@@ -334,7 +334,9 @@ function renderPage() {
       <div class="note">Для телевизора и Android есть SmartTube и Tubular — YouTube без рекламы и со SponsorBlock (кнопка в Android-версии Aristocrat NET).</div>`;
   if (page === 'send') { el.innerHTML = `<div class="note">Откройте Aristocrat NET на телевизоре, телефоне или другом компьютере в этой же сети Wi-Fi и выберите устройство. На нём появится вопрос, принять ли мосты.</div><div id="devs"></div><div class="btns"><button class="btn ghost" data-a="discover">Искать снова</button></div>`; discover(); }
   if (page === 'sites') { el.innerHTML = `<div class="btns"><button class="btn ghost" data-a="forgetall">Забыть все</button></div><div class="list" id="sites"></div>`; renderSites(); }
-  if (page === 'logs') { el.innerHTML = `<div class="btns"><button class="btn" data-a="copylog">Копировать</button><button class="btn ghost" data-a="clearlog">Очистить вид</button></div><pre class="log" id="logs"></pre>`; loadLogs(); }
+  if (page === 'logs') { el.innerHTML = `<div class="btns" style="flex-wrap:wrap"><button class="btn" data-a="copylog">Копировать</button><button class="btn ghost" data-a="clearlog">Очистить вид</button><button class="btn ghost" data-a="savelog">Сохранить в файл</button></div>` +
+      sec('', [row({ t: 'Подробный журнал', s: 'Каждое соединение: сайт, путь, данные — для разбора проблем', toggle: !!st.detail_log, a: 'tg:detail_log' })]) +
+      `<pre class="log" id="logs"></pre>`; loadLogs(); }
 }
 
 function renderSites() {
@@ -377,6 +379,7 @@ $('page').addEventListener('click', async e => {
     await save({ [k]: v }); go('root');
   }
   else if (a === 'devunlock') devUnlock();
+  else if (a === 'savelog') { try { const r = await api('journal/save', {}); alert('Журнал сохранён:\n' + r.path + '\n\nОтправьте этот файл разработчику.'); } catch (e) { toast(e.message); } }
   else if (a === 'lanshare') { if (S.lan && S.lan.share) lanShare(false, false); else askShare(); }
   else if (a === 'lanbypass') lanShare(true, !S.lan.bypass);
   else if (a === 'lanrecv') lanRecv();
@@ -394,7 +397,7 @@ $('page').addEventListener('click', async e => {
   else if (a === 'devfile') $('devfile').click();
   else if (a === 'devlogcopy') { await copyText($('devlog').textContent); toast('Журнал скопирован'); }
   else if (a === 'devlogclear') { await api('dev/journal', {}); loadDevLog(); }
-  else if (cmd === 'tg') save({ [k]: !S.settings[k] });
+  else if (cmd === 'tg') { await save({ [k]: !S.settings[k] }); if (k === 'detail_log') { $('page').dataset.p = ''; renderPage(); } }
   else if (a === 'about') $('about').classList.remove('hidden');
   else if (a === 'quit') {
     if (!confirm('Выключить защиту и закрыть программу?')) return;

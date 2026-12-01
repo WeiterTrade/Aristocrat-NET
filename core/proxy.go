@@ -33,6 +33,9 @@ type Engine struct {
 	BlockQUIC bool                      // не пропускать UDP/443: браузеры и приложения переходят на TCP, где работает обход DPI
 	Plain     atomic.Bool               // без обхода: просто прокси (раздача Wi-Fi без шифрования, Android)
 	forcedUp  atomic.Pointer[phoneLink] // приём интернета с телефона: всё — только через него
+	Journal   func(string)              // подробный журнал: строка на каждое соединение (nil — нет)
+	JournalOn *atomic.Bool              // включён ли подробный журнал (общий для всех прокси программы)
+	JournalAs string                    // начало строки (чей это прокси: «выход», «сервер»…)
 	Timeout   time.Duration             // ожидание ответа сервера на каждый метод
 	TorWait   time.Duration             // сколько ждать подключения Tor при фолбэке
 
@@ -389,6 +392,15 @@ func upLabel(name string) string {
 
 func (e *Engine) handle(c net.Conn) {
 	defer c.Close()
+	if j := e.Journal; j != nil && e.JournalOn != nil && e.JournalOn.Load() {
+		jc := &jConn{Conn: c, start: time.Now()}
+		c = jc
+		defer func() {
+			if l := jc.line(e.JournalAs); l != "" {
+				j(l)
+			}
+		}()
+	}
 	if e.Share != nil {
 		c = &countConn{Conn: c} // раздача: считаем трафик пользователя
 	}
@@ -418,6 +430,7 @@ func (e *Engine) handle(c net.Conn) {
 			return
 		}
 		up, via, err := e.connect(host, port)
+		noteConnect(c, host, port, via, err)
 		if err != nil {
 			badGateway(c, host, err)
 			return
@@ -445,6 +458,7 @@ func (e *Engine) handle(c net.Conn) {
 	req.Close = true
 	req.RequestURI = ""
 	up, via, err := e.connect(host, port)
+	noteConnect(c, host, port, via, err)
 	if err != nil {
 		badGateway(c, host, err)
 		return
@@ -668,12 +682,14 @@ func (e *Engine) handleSOCKS(c net.Conn, br *bufio.Reader) {
 	// Раздача с компьютером-выходом: сайты открываются с его IP.
 	if e.Share != nil && e.Share.Exit != nil && !e.Ads.Blocked(host) {
 		if up, err := e.Share.Exit(host, port); err == nil {
+			note(c, func(n *connNote) { n.host, n.port, n.via = host, port, "exit" })
 			_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
 			e.relay(c, br, host, port, nil, up, StratDev)
 			return
 		}
 	}
 	up, via, err := e.connect(host, port)
+	noteConnect(c, host, port, via, err)
 	if err != nil {
 		code := byte(5) // connection refused
 		if errors.Is(err, errAdBlocked) {
@@ -798,6 +814,7 @@ func (e *Engine) relay(client net.Conn, br *bufio.Reader, host string, port int,
 	// соединения, и реклама закрывается. Имя не запоминаем: на одном IP бывает много сайтов.
 	if net.ParseIP(host) != nil {
 		if n := firstName(first); n != "" && e.Ads.Blocked(n) {
+			note(client, func(cn *connNote) { cn.result = "реклама (" + n + ")" })
 			pre.Close()
 			return
 		}
@@ -809,6 +826,9 @@ func (e *Engine) relay(client net.Conn, br *bufio.Reader, host string, port int,
 			strat := StratNone
 			if via == "" && !e.Plain.Load() {
 				strat = e.learnedDPI(host)
+				if strat != StratNone {
+					note(client, func(cn *connNote) { cn.via = strat })
+				}
 			}
 			if err := SendFirst(pre, first, strat); err != nil {
 				pre.Close()
@@ -850,6 +870,9 @@ func (e *Engine) relay(client net.Conn, br *bufio.Reader, host string, port int,
 			continue
 		}
 		e.markOK(host, strat, i > 0)
+		if strat != StratNone {
+			note(client, func(cn *connNote) { cn.via = strat })
+		}
 		if _, err := client.Write(resp[:n]); err != nil {
 			up.Close()
 			return
@@ -882,6 +905,7 @@ func (e *Engine) relay(client net.Conn, br *bufio.Reader, host string, port int,
 					_ = up.SetReadDeadline(time.Time{})
 					if n > 0 {
 						e.markOK(host, u.Name(), true)
+						note(client, func(cn *connNote) { cn.via = u.Name() })
 						if _, err := client.Write(resp[:n]); err == nil {
 							pipe(client, br, up, nil)
 							return
@@ -899,6 +923,7 @@ func (e *Engine) relay(client net.Conn, br *bufio.Reader, host string, port int,
 	if lastErr != nil {
 		reason += ": " + shortErr(lastErr)
 	}
+	note(client, func(cn *connNote) { cn.result = reason })
 	e.markBlocked(host, reason)
 }
 

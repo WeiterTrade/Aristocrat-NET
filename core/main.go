@@ -87,6 +87,7 @@ type Settings struct {
 	AdBlock       bool              `json:"adblock"`                   // блокировать рекламу и слежку
 	BridgesAsked  bool              `json:"bridges_asked"`             // при первом запуске уже предлагали получить мосты
 	CloseAction   string            `json:"close_action"`              // крестик окна: "" — спрашивать, tray — в трей, quit — выход
+	DetailLog     bool              `json:"detail_log"`                // подробный журнал: строка на каждое соединение
 	DevMode       bool              `json:"dev_mode,omitempty"`        // сборка разработчика: режим разработчика включён (по паролю)
 	DevDirect     bool              `json:"dev_direct,omitempty"`      // сборка разработчика: раздача включена
 	DevExit       bool              `json:"dev_exit,omitempty"`        // сборка разработчика: этот компьютер — выход в интернет для сервера
@@ -99,7 +100,9 @@ const settingsVer = 5
 
 func defaultSettings() Settings {
 	return Settings{Port: 8881, Mode: "auto", Route: RouteAuto, Heavy: HeavyWarpTor, Bridges: "auto",
-		SysProxy: true, DoH: "cloudflare", AutoStart: true, KeepLocal: true, GeoTor: true, AdBlock: true}
+		SysProxy: true, DoH: "cloudflare", AutoStart: true, KeepLocal: true, GeoTor: true, AdBlock: true,
+		// Подробный журнал (с адресами сайтов) — по умолчанию в Edward Version и сборке разработчика.
+		DetailLog: devBuild || edition == "edward"}
 }
 
 func (s *Settings) normalize() {
@@ -147,6 +150,8 @@ type App struct {
 	token    string
 	addr     string
 	logs     []string
+	jr       *journal    // файл журнала (journal.txt в папке данных)
+	detailOn atomic.Bool // подробный журнал включён
 	proxyErr string
 	torErr   string
 	ads      *AdBlock
@@ -158,7 +163,9 @@ type App struct {
 }
 
 func (a *App) logf(f string, args ...any) {
-	line := time.Now().Format("15:04:05 ") + fmt.Sprintf(f, args...)
+	msg := fmt.Sprintf(f, args...)
+	a.jr.add(msg)
+	line := time.Now().Format("15:04:05 ") + msg
 	a.mu.Lock()
 	a.logs = append(a.logs, line)
 	if len(a.logs) > 400 {
@@ -296,6 +303,8 @@ func (a *App) applySettings(s Settings) error {
 	old := a.s
 	a.s.Port, a.s.Mode, a.s.Route, a.s.SysProxy, a.s.DoH, a.s.AutoStart = s.Port, s.Mode, s.Route, s.SysProxy, s.DoH, s.AutoStart
 	a.s.KeepLocal, a.s.GeoTor, a.s.AdBlock, a.s.CloseAction = s.KeepLocal, s.GeoTor, s.AdBlock, s.CloseAction
+	a.s.DetailLog = s.DetailLog
+	a.detailOn.Store(s.DetailLog)
 	a.s.Bridges, a.s.CustomBridges, a.s.Heavy, a.s.TorCountry = s.Bridges, s.CustomBridges, s.Heavy, s.TorCountry
 	a.mu.Unlock()
 	a.eng.Mode.Store(s.Mode)
@@ -827,6 +836,15 @@ func (a *App) routes(mux *http.ServeMux, shutdown func()) {
 		}
 		writeJSON(w, 200, a.state())
 	}))
+	// Журнал: сохранить в файл (для разработчика) и подробный журнал (вкл/выкл).
+	mux.HandleFunc("/api/journal/save", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		p, err := a.saveJournal()
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]string{"path": p})
+	}))
 	// Раздача интернета устройствам сети и приём интернета с телефона.
 	mux.HandleFunc("/api/lan/share", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -972,6 +990,7 @@ func main() {
 		geoTor     = flag.String("geo-tor", "", "в России Spotify и подобное через Tor: on | off")
 		adblock    = flag.String("adblock", "", "блокировка рекламы: on | off")
 		deviceName = flag.String("device-name", "", "имя устройства для журнала разработчика (Android)")
+		detailLog  = flag.String("detail-log", "", "подробный журнал (строка на каждое соединение): on | off")
 		devAvail   = flag.Bool("dev-available", false, "напечатать yes, если в сборке есть код подключения к разработчику, и выйти")
 		torLog     = flag.String("tor-log", "", "журнал внешнего Tor (Android): torrc пишет его, ядро читает")
 		stratFlag  = flag.String("strategy", "", "метод обхода DPI: auto | tlsrec | split | ...")
@@ -1011,6 +1030,12 @@ func main() {
 		a.dir = defaultDataDir()
 	}
 	a.load()
+	a.jr = newJournal(a.dir)
+	if *detailLog != "" {
+		a.s.DetailLog = *detailLog == "on"
+	}
+	a.detailOn.Store(a.s.DetailLog)
+	a.jr.add(fmt.Sprintf("— %s %s запущен (%s/%s), подробный журнал: %v", appTitle, versionLabel(), runtime.GOOS, runtime.GOARCH, a.s.DetailLog))
 	if *portFlag != 0 {
 		a.s.Port = *portFlag
 	}
@@ -1076,6 +1101,7 @@ func main() {
 	a.res = NewResolver(a.s.DoH, a.logf)
 	a.tor = NewTor(a.logf)
 	a.eng = NewEngine(a.res, a.logf)
+	a.eng.Journal, a.eng.JournalOn = a.jr.add, &a.detailOn
 	a.eng.Tor = a.tor
 	a.warp = NewWarp(a.dir, a.logf)
 	a.warp.DialTLS = a.eng.dialTLSBypass

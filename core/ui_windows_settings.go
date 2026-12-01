@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -281,6 +283,19 @@ func (u *nativeUI) buildPage(id string) sPage {
 					u.refreshPage()
 				}},
 			}},
+			{kind: kButtons, btns: []*sBtn{
+				{label: "Сохранить в файл", act: func() {
+					p, err := u.a.saveJournal()
+					if err != nil {
+						walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconWarning)
+						return
+					}
+					u.showToast("Журнал сохранён: " + filepath.Base(p))
+					_ = exec.Command("explorer.exe", "/select,", p).Start() // открыть папку с файлом
+				}},
+			}},
+			toggleRow("Подробный журнал", "Каждое соединение: сайт, путь, данные — для разбора проблем",
+				u.a.settings().DetailLog, func() { u.apply(func(s *Settings) { s.DetailLog = !s.DetailLog }) }),
 			{kind: kNative, native: u.teLog},
 		}}
 	}

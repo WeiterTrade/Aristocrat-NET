@@ -286,6 +286,7 @@ func (d *DevServer) StartExit() error {
 	// Выход — всегда «Авто», что бы ни было выбрано на этом компьютере для себя: сайты открываются
 	// напрямую с IP этого компьютера, WARP и Tor — только для заблокированных.
 	ag.eng.Route.Store(RouteAuto)
+	ag.eng.JournalAs = "выход · "
 	d.mu.Lock()
 	d.agent = ag
 	d.mu.Unlock()
