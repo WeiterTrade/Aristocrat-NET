@@ -441,6 +441,7 @@ type nativeUI struct {
 
 	aboutFromSettings bool
 	toast             string
+	updNotified       string // о какой новой версии уже сообщили
 	toastAt           time.Time
 }
 
@@ -1180,7 +1181,7 @@ func (u *nativeUI) paintAbout(hdc win.HDC, b walk.Rectangle, s float64) {
 	u.txt.draw(hdc, "версия "+versionLabel(), u.txt.font("Segoe UI", int(13*s), false), cGoldLight,
 		walk.Rectangle{Y: y, Width: b.Width, Height: int(20 * s)}, dtCenter|dtSingle)
 	y += int(22 * s)
-	u.txt.draw(hdc, "Разработчик: Aristocrat (в своём кругу — Старый)", u.txt.font("Segoe UI Semibold", int(13*s), false), cGold,
+	u.txt.draw(hdc, developerCredit(), u.txt.font("Segoe UI Semibold", int(13*s), false), cGold,
 		walk.Rectangle{Y: y, Width: b.Width, Height: int(20 * s)}, dtCenter|dtSingle)
 	y += int(30 * s)
 	text := "Шифрует DNS и обходит блокировки провайдера прямо на компьютере — без VPN-подписок и своих серверов.\n\n" +
@@ -1279,6 +1280,10 @@ func (u *nativeUI) ticker(done <-chan struct{}) {
 			}
 			if u.view == viewSettings {
 				u.refreshPage()
+			}
+			if v := updateState().Version; v != "" && v != u.updNotified {
+				u.updNotified = v
+				_ = u.ni.ShowInfo(appTitle+": доступно обновление "+v, "Настройки → «Обновление» — установить")
 			}
 			if !changed {
 				return

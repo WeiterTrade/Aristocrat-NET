@@ -46,6 +46,14 @@ var appVersion = "0.11.0" // перезаписывается при сборк�
 // (с маршрутом «Ебаная Чукотка»; задаётся при сборке: -X main.edition=edward).
 var edition = ""
 
+// developerCredit — строка «Разработчик» в окне «О программе».
+func developerCredit() string {
+	if edition == "edward" || devBuild {
+		return "Разработчик: Старый (Aristocrat TEAM)"
+	}
+	return "Разработчик: Aristocrat TEAM"
+}
+
 // versionLabel — версия для интерфейса (у Edward Version — с подписью).
 func versionLabel() string {
 	if edition == "edward" {
@@ -657,6 +665,8 @@ func (a *App) state() map[string]any {
 		"proxy_err":   a.proxyErr,
 		"os":          runtime.GOOS,
 		"version":     versionLabel(),
+		"developer":   developerCredit(),
+		"update":      updateState(),
 	}
 }
 
@@ -960,6 +970,30 @@ func (a *App) routes(mux *http.ServeMux, shutdown func()) {
 		a.setBridgesAsked()
 		writeJSON(w, 200, a.state())
 	}))
+	mux.HandleFunc("/api/update/check", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if err := a.checkUpdate(ctx); err != nil {
+			writeJSON(w, 200, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"update": updateState()})
+	}))
+	mux.HandleFunc("/api/update/install", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST", 405)
+			return
+		}
+		quit, msg, err := a.installUpdate()
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"quit": quit, "message": msg})
+		if quit {
+			go func() { time.Sleep(500 * time.Millisecond); shutdown() }()
+		}
+	}))
 	mux.HandleFunc("/api/quit", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		go func() { time.Sleep(200 * time.Millisecond); shutdown() }()
@@ -1236,6 +1270,7 @@ func main() {
 	a.share = NewShare(a.logf)
 	a.share.Listen()
 	a.devInit()
+	go a.updateLoop()
 	UnsetSystemProxy(a.s.Port) // на случай аварийного завершения прошлой сессии
 	if a.s.AutoStart {
 		if err := a.enable(); err != nil {

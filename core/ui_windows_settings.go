@@ -8,6 +8,7 @@ package main
 // перекрашенные и вставленные в рамки страницы.
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"math"
@@ -167,17 +168,6 @@ func (u *nativeUI) buildPage(id string) sPage {
 		return u.radioPage("При закрытии окна", []string{"", "tray", "quit"}, closeNames, map[string]string{
 			"tray": "Защита продолжит работать, значок останется в трее",
 		}, st.CloseAction, func(s *Settings, v string) { s.CloseAction = v })
-	case "youtube":
-		return sPage{title: "YouTube без рекламы", parent: "root", items: []*sItem{
-			{kind: kText, title: "Ролики YouTube и реклама в них приходят с одних и тех же серверов Google по зашифрованному соединению — " +
-				"поэтому их не разделить на уровне сети (так не умеет ни одна программа, включая AdGuard DNS). " +
-				"Рекламу в роликах убирает сам браузер: поставьте расширения uBlock Origin (реклама) и SponsorBlock (спонсорские вставки)."},
-			{kind: kButtons, btns: []*sBtn{
-				{label: "uBlock Origin", primary: true, act: func() { openLink("https://ublockorigin.com/") }},
-				{label: "SponsorBlock", act: func() { openLink("https://sponsor.ajay.app/") }},
-			}},
-			{kind: kText, title: "Для телевизора и Android есть SmartTube и Tubular — YouTube без рекламы и со SponsorBlock (кнопка в Android-версии Aristocrat NET)."},
-		}}
 	case "country":
 		return u.radioPage("Страна IP через Tor", torCountryOrder, TorCountries, nil, st.TorCountry,
 			func(s *Settings, v string) { s.TorCountry = v })
@@ -343,7 +333,6 @@ func (u *nativeUI) buildPage(id string) sPage {
 	items = append(items,
 		section("Реклама"),
 		toggleRow("Блокировать рекламу", adSub, st.AdBlock, func() { u.apply(func(s *Settings) { s.AdBlock = !s.AdBlock }) }),
-		row("YouTube без рекламы", "Реклама в роликах и SponsorBlock", "", u.open("youtube")),
 		section("Правила"),
 		toggleRow("Российские и Казахстанские сайты — напрямую", "С настоящим IP даже через Tor и WARP: банки, госуслуги, Яндекс, VK",
 			st.KeepLocal, func() { u.apply(func(s *Settings) { s.KeepLocal = !s.KeepLocal }) }),
@@ -364,6 +353,7 @@ func (u *nativeUI) buildPage(id string) sPage {
 	items = append(items,
 		section("Другие"),
 		row("Журнал", "", "", u.open("logs")),
+		u.updateRow(),
 		row("О программе", "", "v"+versionLabel(), func() { u.aboutFromSettings = true; u.setView(viewAbout) }),
 		&sItem{kind: kRow, title: "Выход из программы", danger: true, act: func() {
 			if walk.MsgBox(u.mw, appTitle, "Выключить защиту и закрыть программу?", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == win.IDYES {
@@ -1045,4 +1035,61 @@ func (u *nativeUI) askOffer() {
 			u.showPage()
 		})
 	}()
+}
+
+// updateRow — «Обновление»: есть новая версия — установить; иначе — проверить сейчас.
+func (u *nativeUI) updateRow() *sItem {
+	inf := updateState()
+	val, sub := "Проверить", "Новые версии приходят сами — программа проверяет раз в 12 часов"
+	switch {
+	case inf.Status != "":
+		val, sub = "", inf.Status
+	case inf.Version != "":
+		val, sub = "Установить", "Доступна версия "+inf.Version
+	}
+	return row("Обновление", sub, val, func() {
+		inf := updateState()
+		if inf.Busy {
+			return
+		}
+		if inf.Version == "" {
+			u.showToast("Проверяю обновления…")
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				err := u.a.checkUpdate(ctx)
+				cancel()
+				u.mw.Synchronize(func() {
+					switch {
+					case err != nil:
+						walk.MsgBox(u.mw, appTitle, "Не удалось проверить обновления: "+err.Error(), walk.MsgBoxIconWarning)
+					case updateState().Version == "":
+						u.showToast("Установлена последняя версия")
+					}
+					u.showPage()
+				})
+			}()
+			return
+		}
+		q := "Установить версию " + inf.Version + "?\n\nПрограмма скачает обновление, закроется и после установки запустится снова."
+		if !installedWindows() && !devBuild {
+			q = "Скачать версию " + inf.Version + " в «Загрузки»?"
+		}
+		if walk.MsgBox(u.mw, appTitle, q, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != win.IDYES {
+			return
+		}
+		go func() {
+			quit, msg, err := u.a.installUpdate()
+			u.mw.Synchronize(func() {
+				switch {
+				case err != nil:
+					walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconWarning)
+				case quit:
+					go u.quit()
+				case msg != "":
+					walk.MsgBox(u.mw, appTitle, msg, walk.MsgBoxIconInformation)
+				}
+				u.showPage()
+			})
+		}()
+	})
 }

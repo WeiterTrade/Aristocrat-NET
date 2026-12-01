@@ -179,7 +179,7 @@
   <div class="card">
     <div style="text-align:center"><img src="/brand.png" alt="Aristocrat NET" style="width:220px"></div>
     <p style="text-align:center"><span id="aboutVer" class="hint"></span></p>
-    <p style="text-align:center;color:var(--gold);font-weight:600">Разработчик: Aristocrat (в своём кругу — Старый)</p>
+    <p id="aboutDev" style="text-align:center;color:var(--gold);font-weight:600">Разработчик: Aristocrat TEAM</p>
     <p>Шифрует DNS и обходит блокировки провайдера прямо на вашем устройстве — без VPN-подписок и своих серверов.</p>
     <p>Сначала соединение идёт напрямую: начало защищённого соединения нарезается так, что фильтр провайдера (DPI) не узнаёт сайт. Если сайт заблокирован по IP или обход не помог — соединение автоматически идёт через бесплатный Cloudflare WARP (сайт видит IP Cloudflare, а не ваш) или сеть Tor. Российские и Казахстанские сайты всегда открываются с вашим настоящим IP.</p>
     <p class="hint">Используются: wireguard-go, gVisor, Tor, lyrebird, hev-socks5-tunnel. Лицензия MIT.</p>
@@ -225,6 +225,11 @@ function renderHome(s) {
   $('recvBtn').textContent = recvBusy ? 'Ищу раздачу…' : L.recv ? '● Подключено к раздаче' : 'Подключиться к раздаче';
   $('ver').textContent = 'v' + s.version;
   $('aboutVer').textContent = 'версия ' + s.version;
+  if (s.developer) $('aboutDev').textContent = s.developer;
+  if (s.update && s.update.version && s.update.version !== window._updNotified) {
+    window._updNotified = s.update.version;
+    toast('Доступно обновление ' + s.update.version + ' — Настройки → «Обновление»');
+  }
   if (lastOn !== s.on) { lastOn = s.on; loadIP(); }
   const d = s.dev || {};
   $('ant').classList.toggle('hidden', !(d.build && d.mode));
@@ -258,7 +263,7 @@ const radios = {
   country: ['Страна IP через Tor', s => s.countries, 'tor_country'],
   close: ['При закрытии окна', () => closeNames, 'close_action'],
 };
-const titles = { devlogin: 'Режим разработчика', devkey: 'Ключ и код подключения', devlog: 'Журнал подключений', youtube: 'YouTube без рекламы', send: 'Отправить мосты', custom: 'Свои мосты', test: 'Проверить сайт', sites: 'Подобранные сайты', port: 'Порт прокси', logs: 'Журнал' };
+const titles = { devlogin: 'Режим разработчика', devkey: 'Ключ и код подключения', devlog: 'Журнал подключений', send: 'Отправить мосты', custom: 'Свои мосты', test: 'Проверить сайт', sites: 'Подобранные сайты', port: 'Порт прокси', logs: 'Журнал' };
 
 function renderPage() {
   if (!S || !page) return;
@@ -289,7 +294,6 @@ function renderPage() {
         row({ t: 'Страна IP через Tor', v: country, nav: 1, a: 'go:country' }),
       ]) : '') +
       sec('Реклама', [
-        row({ t: 'YouTube без рекламы', s: 'Реклама в роликах и SponsorBlock', nav: 1, a: 'go:youtube' }),
         row({ t: 'Блокировать рекламу', s: 'Баннеры, всплывающие окна, реклама в приложениях и слежка' + (st.adblock && s.ads ? '. Заблокировано: ' + s.ads.blocked : ''), toggle: st.adblock, a: 'tg:adblock' }),
       ]) +
       sec('Правила', [
@@ -310,6 +314,8 @@ function renderPage() {
       devSection(s) +
       sec('Другие', [
         row({ t: 'Журнал', nav: 1, a: 'go:logs' }),
+        row({ t: 'Обновление', s: (s.update && s.update.status) || (s.update && s.update.version ? 'Доступна версия ' + s.update.version : 'Новые версии приходят сами — программа проверяет раз в 12 часов'),
+          v: s.update && s.update.status ? '' : (s.update && s.update.version ? 'Установить' : 'Проверить'), nav: 1, a: 'update' }),
         row({ t: 'О программе', v: 'v' + s.version, nav: 1, a: 'about' }),
         row({ t: 'Выход из программы', danger: 1, a: 'quit' }),
       ]);
@@ -329,9 +335,6 @@ function renderPage() {
       <input class="field" id="devpass" type="password" spellcheck="false" autocomplete="off"><div class="btns"><button class="btn" data-a="devunlock">Включить</button></div>`;
   if (page === 'devkey') { el.innerHTML = devKeyHtml(s); }
   if (page === 'devlog') { el.innerHTML = `<div class="btns"><button class="btn" data-a="devlogcopy">Копировать</button><button class="btn ghost" data-a="devlogclear">Очистить</button></div><pre class="log" id="devlog"></pre>`; loadDevLog(); }
-  if (page === 'youtube') el.innerHTML = `<div class="note">Ролики YouTube и реклама в них приходят с одних и тех же серверов Google по зашифрованному соединению — поэтому их не разделить на уровне сети (так не умеет ни одна программа, включая AdGuard DNS). Рекламу в роликах убирает сам браузер: поставьте расширения uBlock Origin (реклама) и SponsorBlock (спонсорские вставки).</div>
-      <div class="btns"><button class="btn" data-a="link:ublock">uBlock Origin</button><button class="btn ghost" data-a="link:sponsor">SponsorBlock</button></div>
-      <div class="note">Для телевизора и Android есть SmartTube и Tubular — YouTube без рекламы и со SponsorBlock (кнопка в Android-версии Aristocrat NET).</div>`;
   if (page === 'send') { el.innerHTML = `<div class="note">Откройте Aristocrat NET на телевизоре, телефоне или другом компьютере в этой же сети Wi-Fi и выберите устройство. На нём появится вопрос, принять ли мосты.</div><div id="devs"></div><div class="btns"><button class="btn ghost" data-a="discover">Искать снова</button></div>`; discover(); }
   if (page === 'sites') { el.innerHTML = `<div class="btns"><button class="btn ghost" data-a="forgetall">Забыть все</button></div><div class="list" id="sites"></div>`; renderSites(); }
   if (page === 'logs') { el.innerHTML = `<div class="btns" style="flex-wrap:wrap"><button class="btn" data-a="copylog">Копировать</button><button class="btn ghost" data-a="clearlog">Очистить вид</button><button class="btn ghost" data-a="savelog">Сохранить в файл</button></div>` +
@@ -399,6 +402,21 @@ $('page').addEventListener('click', async e => {
   else if (a === 'devlogclear') { await api('dev/journal', {}); loadDevLog(); }
   else if (cmd === 'tg') { await save({ [k]: !S.settings[k] }); if (k === 'detail_log') { $('page').dataset.p = ''; renderPage(); } }
   else if (a === 'about') $('about').classList.remove('hidden');
+  else if (a === 'update') {
+    const st0 = await api('state');
+    const u = st0.update || {};
+    if (u.busy) return;
+    if (!u.version) {
+      toast('Проверяю обновления…');
+      const r = await api('update/check', {});
+      if (r.error) alert('Не удалось проверить обновления: ' + r.error);
+      else if (!r.update || !r.update.version) toast('Установлена последняя версия');
+      return;
+    }
+    if (!confirm('Скачать версию ' + u.version + '?')) return;
+    const r = await api('update/install', {});
+    if (r.error) alert(r.error); else if (r.message) alert(r.message);
+  }
   else if (a === 'quit') {
     if (!confirm('Выключить защиту и закрыть программу?')) return;
     try { await api('quit', {}); } catch {}
@@ -416,7 +434,6 @@ $('page').addEventListener('click', async e => {
   else if (a === 'clearlog') { logCleared = (await api('logs')).length; loadLogs(); }
   else if (a === 'test') runTest();
   else if (a === 'getbridges') window.open(BOT, '_blank');
-  else if (cmd === 'link') window.open({ ublock: 'https://ublockorigin.com/', sponsor: 'https://sponsor.ajay.app/' }[k], '_blank');
   else if (a === 'discover') discover();
   else if (cmd === 'sendto') {
     try { await api('share/send', { ip: k }); toast('Мосты отправлены — подтвердите на устройстве'); } catch (e) { toast('Не удалось отправить: ' + e.message); }

@@ -33,8 +33,12 @@ AppId=AristocratNET
 AppName=Aristocrat NET
 AppVersion={#VERSION}
 AppVerName={#VERNAME}
-AppPublisher=Aristocrat NET
-AppCopyright=Aristocrat (в своём кругу — Старый)
+AppPublisher=Aristocrat TEAM
+#if defined(DEV) || defined(EDWARD)
+AppCopyright=Старый (Aristocrat TEAM)
+#else
+AppCopyright=Aristocrat TEAM
+#endif
 VersionInfoVersion={#VIVERSION}
 VersionInfoProductName=Aristocrat NET
 VersionInfoDescription=Установка Aristocrat NET
@@ -85,6 +89,8 @@ Name: "{autodesktop}\Aristocrat NET"; Filename: "{app}\Obhod.exe"; IconFilename:
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Aristocrat NET (раздача)"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Aristocrat NET (раздача)"" dir=in action=allow program=""{app}\Obhod.exe"" enable=yes profile=any"; Flags: runhidden
 Filename: "{app}\Obhod.exe"; Description: "Запустить Aristocrat NET"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; Автообновление (установка без окон): после установки программа запускается сама.
+Filename: "{app}\Obhod.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Obhod.exe"; Flags: runhidden; RunOnceId: "KillObhod"
@@ -112,6 +118,9 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  // Автообновление: программа закрывается сама за секунду — даём ей выключить системный прокси.
+  if WizardSilent then
+    Sleep(1500);
   KillRunning;
   Result := '';
 end;
