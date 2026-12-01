@@ -28,6 +28,8 @@ label() {
     AristocratNET-Edward-Portable-*.zip) echo "Aristocrat NET Edward (Windows, без установки)" ;;
     AristocratNET-Edward-*-android-arm64-v8a.apk) echo "Aristocrat NET Edward (Android, смартфон)" ;;
     AristocratNET-Edward-*-android-armeabi-v7a.apk) echo "Aristocrat NET Edward (Android TV)" ;;
+    # Универсальный APK — только чтобы сами обновились первые версии с автообновлением (они ищут его).
+    AristocratNET-Edward-*-android-universal.apk) echo "Aristocrat NET Edward (Android, для автообновления старых версий)" ;;
     AristocratNET-Edward-*.deb) echo "Aristocrat NET Edward (Linux DEB)" ;;
     obhod-edward-*.tar.gz) echo "Aristocrat NET Edward (Linux, архив)" ;;
     AristocratNET-Dev-Setup-*.exe) echo "Aristocrat NET — сборка разработчика (Windows)" ;;

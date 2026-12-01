@@ -50,7 +50,7 @@ public class AboutActivity extends BaseActivity {
             Toast.makeText(this, "Проверяю обновления…", Toast.LENGTH_SHORT).show();
             Updater.check(this, (nv, err) -> {
                 if (err != null) Toast.makeText(this, "Не удалось проверить: " + err, Toast.LENGTH_LONG).show();
-                else if (nv == null) Toast.makeText(this, "Установлена последняя версия", Toast.LENGTH_SHORT).show();
+                else if (nv == null) Toast.makeText(this, "Установлена последняя версия: " + BuildConfig.VERSION_NAME + (Updater.lastSeen.isEmpty() ? "" : " (на GitHub — " + Updater.lastSeen + ")"), Toast.LENGTH_LONG).show();
                 fill();
             });
         });

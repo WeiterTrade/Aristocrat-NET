@@ -129,28 +129,35 @@ final class Updater {
         HttpURLConnection h = open("https://api.github.com/repos/" + (priv() ? REPO_PRIVATE : REPO_PUBLIC)
                 + "/releases/latest", "application/vnd.github+json", true);
         int code = h.getResponseCode();
-        if (code == 404) return null;
+        if (code == 404) throw new Exception("в репозитории пока нет ни одного релиза");
         if (code == 401 || code == 403) throw new Exception("GitHub не пустил (код " + code + ") — ключ обновлений недействителен");
         if (code != 200) throw new Exception("GitHub ответил кодом " + code);
         JSONObject rel = new JSONObject(readAll(h.getInputStream()));
         String tag = rel.optString("tag_name").replaceFirst("^v", "");
+        lastSeen = tag;
         if (!newer(tag, BuildConfig.VERSION_NAME)) {
             sp(c).edit().remove("upd_version").apply();
             return null;
         }
         JSONArray as = rel.optJSONArray("assets");
-        Pattern p = assetPattern();
-        for (int i = 0; as != null && i < as.length(); i++) {
-            JSONObject a = as.getJSONObject(i);
-            if (p.matcher(a.optString("name")).matches()) {
-                sp(c).edit().putString("upd_version", tag)
-                        .putString("upd_url", priv() ? a.optString("url") : a.optString("browser_download_url"))
-                        .putLong("upd_size", a.optLong("size")).apply();
-                return tag;
+        // Сначала файл под это устройство, иначе — универсальный (если он есть в релизе).
+        Pattern[] ps = {assetPattern(), Pattern.compile("^AristocratNET-" + (priv() ? "Edward-" : "") + "[0-9.]+-android-universal\\.apk$")};
+        for (Pattern p : ps) {
+            for (int i = 0; as != null && i < as.length(); i++) {
+                JSONObject a = as.getJSONObject(i);
+                if (p.matcher(a.optString("name")).matches()) {
+                    sp(c).edit().putString("upd_version", tag)
+                            .putString("upd_url", priv() ? a.optString("url") : a.optString("browser_download_url"))
+                            .putLong("upd_size", a.optLong("size")).apply();
+                    return tag;
+                }
             }
         }
-        return null;
+        throw new Exception("вышла версия " + tag + ", но файла для Android в ней пока нет — сборка, возможно, ещё идёт");
     }
+
+    /** Последняя версия на GitHub, которую видела проверка ("" — ещё не проверяли). */
+    static volatile String lastSeen = "";
 
     private static String readAll(InputStream in) throws Exception {
         try (InputStream i = in) {

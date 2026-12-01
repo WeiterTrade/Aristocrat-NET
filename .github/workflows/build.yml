@@ -423,7 +423,7 @@ jobs:
           name: android
           path: dist/*
       - name: Edward Version (Android) → приватный репозиторий
-        run: bash scripts/publish-edward.sh "$V" dist-edward/AristocratNET-Edward-$V-android-arm64-v8a.apk dist-edward/AristocratNET-Edward-$V-android-armeabi-v7a.apk
+        run: bash scripts/publish-edward.sh "$V" dist-edward/AristocratNET-Edward-$V-android-arm64-v8a.apk dist-edward/AristocratNET-Edward-$V-android-armeabi-v7a.apk dist-edward/AristocratNET-Edward-$V-android-universal.apk
 
   # Релиз для всех: публичный репозиторий, «Aristocrat NET <версия>».
   release:
