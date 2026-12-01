@@ -18,9 +18,12 @@ import (
 	"time"
 )
 
+// shareTCPPort — порт приёма мостов. Переменная только ради тестов: на сервере сборки постоянный
+// порт может оказаться занят исходящим соединением, и тест берёт свободный.
+var shareTCPPort = 47812
+
 const (
 	shareUDPPort = 47811
-	shareTCPPort = 47812
 	shareProbe   = "ARISTONET?1|"
 	shareHere    = "ARISTONET!1|"
 	shareHeader  = "ARISTONET-BRIDGES 1"

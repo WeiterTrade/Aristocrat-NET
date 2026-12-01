@@ -26,6 +26,11 @@ func TestShareSendReceive(t *testing.T) {
 	}
 	// Порт передачи мостов постоянный и после теста остаётся занятым: приёмник — один на все прогоны.
 	shareRxOnce.Do(func() {
+		// Свободный порт вместо постоянного 47812: тот может быть занят на сервере сборки.
+		if l, err := net.Listen("tcp4", "127.0.0.1:0"); err == nil {
+			shareTCPPort = l.Addr().(*net.TCPAddr).Port
+			l.Close()
+		}
 		shareRx = NewShare(func(f string, a ...any) {
 			if l := shareRxLog.Load(); l != nil {
 				(*l)(f, a...)
