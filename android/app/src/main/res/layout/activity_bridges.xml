@@ -56,7 +56,7 @@
             android:paddingEnd="20dp"
             android:text="@string/save"
             android:textAllCaps="false"
-            android:textColor="@color/text" />
+            android:textColor="#FFFFFF" />
 
         <Button
             android:id="@+id/pasteBridges"

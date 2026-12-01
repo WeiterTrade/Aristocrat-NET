@@ -64,7 +64,7 @@
                 android:focusable="true"
                 android:text="@string/mode_share"
                 android:textAllCaps="false"
-                android:textColor="@color/text"
+                android:textColor="#FFFFFF"
                 android:textSize="16sp" />
 
             <Button
@@ -76,7 +76,7 @@
                 android:focusable="true"
                 android:text="@string/mode_both"
                 android:textAllCaps="false"
-                android:textColor="@color/text"
+                android:textColor="#FFFFFF"
                 android:textSize="16sp" />
 
             <Button
@@ -127,7 +127,7 @@
                 android:focusable="true"
                 android:text="@string/mode_recv"
                 android:textAllCaps="false"
-                android:textColor="@color/text"
+                android:textColor="#FFFFFF"
                 android:textSize="16sp" />
 
             <Button

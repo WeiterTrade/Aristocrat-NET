@@ -67,7 +67,8 @@ Aristocrat NET открывает заблокированные сайты и �
 |:---|:---|
 | Windows 7, 8, 10, 11 | **Aristocrat NET (Windows 7 и новее)** |
 | Windows без установки (на флешке) | **Aristocrat NET (Windows, без установки)** |
-| Android, Android TV | **Aristocrat NET (Android)** |
+| Смартфоны и планшеты Android | **Aristocrat NET (Android, смартфон)** |
+| Телевизоры и ТВ-приставки Android | **Aristocrat NET (Android TV)** |
 | Ubuntu, Linux Mint, Debian | **Aristocrat NET (Linux DEB)** |
 | Fedora | **Aristocrat NET (Linux RPM)** |
 | Другой Linux | **Aristocrat NET (Linux, архив)** |
@@ -88,7 +89,7 @@ Aristocrat NET открывает заблокированные сайты и �
 
 ### Android и Android TV
 
-1. Скачайте **Aristocrat NET (Android)** и откройте файл.
+1. Скачайте **Aristocrat NET (Android, смартфон)** — для телефона или **Aristocrat NET (Android TV)** — для телевизора и откройте файл.
 2. Если телефон спросит — разрешите установку из этого источника.
 3. Откройте приложение, нажмите кнопку и разрешите VPN.
 

@@ -63,16 +63,13 @@ public class MainActivity extends BaseActivity {
         });
         if (!dark) ((TextView) findViewById(R.id.brandNet)).setTextColor(0xFFB8902A);
         if (Prefs.edward()) {
-            // Маршрут сверху, кнопка поменьше и ниже — чтобы всё поместилось
+            // Маршрут сверху, кнопка поменьше — чтобы всё поместилось
             route = new RouteView(this);
             android.widget.FrameLayout box = findViewById(R.id.routeBox);
             box.setVisibility(android.view.View.VISIBLE);
             box.addView(route);
-            android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) findViewById(R.id.center).getLayoutParams();
-            lp.gravity = android.view.Gravity.TOP;
-            lp.topMargin = dp(212);
             Button pw = findViewById(R.id.power);
-            pw.getLayoutParams().width = pw.getLayoutParams().height = dp(230);
+            pw.getLayoutParams().width = pw.getLayoutParams().height = dp(200);
         }
         if (Prefs.edward()) findViewById(R.id.edition).setVisibility(android.view.View.VISIBLE);
         power = findViewById(R.id.power);
@@ -217,6 +214,7 @@ public class MainActivity extends BaseActivity {
     }
 
     private volatile String exitCc = "";
+    private volatile String lastExitErr = "";
     private long exitAt = 0;
 
     /** Маршрут Edward Version: кто на связи и какую страну видят сайты. */
@@ -245,21 +243,41 @@ public class MainActivity extends BaseActivity {
     private void checkExit() {
         exitAt = System.currentTimeMillis();
         new Thread(() -> {
-            String cc = "";
-            try {
-                java.net.Proxy px = new java.net.Proxy(java.net.Proxy.Type.SOCKS,
-                        new java.net.InetSocketAddress("127.0.0.1", ObhodVpnService.CORE_PORT));
-                HttpURLConnection c = (HttpURLConnection) new URL("https://api.country.is/").openConnection(px);
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(15000);
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
-                    StringBuilder sb = new StringBuilder();
-                    String l;
-                    while ((l = r.readLine()) != null) sb.append(l);
-                    cc = new org.json.JSONObject(sb.toString()).optString("country", "");
+            // HTTP-прокси ядра (CONNECT) — так же, как ходят браузеры. Несколько сервисов: если один
+            // недоступен или попал в список блокировки рекламы — следующий.
+            String[][] svc = {{"https://api.country.is/", "country"}, {"https://ipwho.is/", "country_code"},
+                    {"https://ipinfo.io/json", "country"}};
+            java.net.Proxy px = new java.net.Proxy(java.net.Proxy.Type.HTTP,
+                    new java.net.InetSocketAddress("127.0.0.1", ObhodVpnService.CORE_PORT));
+            String cc = "", err = "";
+            for (String[] sv : svc) {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(sv[0]).openConnection(px);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(15000);
+                    c.setRequestProperty("Accept", "application/json");
+                    try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                        StringBuilder sb = new StringBuilder();
+                        String l;
+                        while ((l = r.readLine()) != null) sb.append(l);
+                        String v = new org.json.JSONObject(sb.toString()).optString(sv[1], "");
+                        if (v.matches("[A-Za-z]{2}")) {
+                            cc = v;
+                            break;
+                        }
+                    } finally {
+                        c.disconnect();
+                    }
+                } catch (Exception e) {
+                    err = sv[0] + ": " + e;
                 }
-            } catch (Exception ignored) {
+            }
+            if (cc.isEmpty()) {
                 exitAt = System.currentTimeMillis() - 45_000; // не вышло — повторить через 15 с
+                if (!err.equals(lastExitErr)) { // в журнал — без повторов
+                    lastExitErr = err;
+                    ObhodVpnService.log("Маршрут: не удалось проверить выход — " + err);
+                }
             }
             exitCc = cc;
         }, "obhod-exit").start();

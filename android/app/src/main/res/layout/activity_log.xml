@@ -45,7 +45,7 @@
             android:paddingEnd="16dp"
             android:text="@string/log_send"
             android:textAllCaps="false"
-            android:textColor="@color/text" />
+            android:textColor="#FFFFFF" />
     </LinearLayout>
 
     <Switch

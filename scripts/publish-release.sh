@@ -11,7 +11,8 @@ add() { # файл, подпись
 }
 add "$D/AristocratNET-Setup-$V.exe" "Aristocrat NET (Windows 7 и новее)"
 add "$D/AristocratNET-Portable-$V-windows.zip" "Aristocrat NET (Windows, без установки)"
-add "$D/AristocratNET-$V-android-universal.apk" "Aristocrat NET (Android)"
+add "$D/AristocratNET-$V-android-arm64-v8a.apk" "Aristocrat NET (Android, смартфон)"
+add "$D/AristocratNET-$V-android-armeabi-v7a.apk" "Aristocrat NET (Android TV)"
 add "$D/obhod_${V}*_amd64.deb" "Aristocrat NET (Linux DEB)"
 add "$D/obhod-${V}*.x86_64.rpm" "Aristocrat NET (Linux RPM)"
 add "$D/obhod-$V-linux-amd64.tar.gz" "Aristocrat NET (Linux, архив)"
@@ -21,7 +22,8 @@ cat > notes.md <<NOTES
 **Что скачать:**
 - Windows 7, 8, 10, 11 — «Aristocrat NET (Windows 7 и новее)»
 - Windows без установки (на флешке) — «Aristocrat NET (Windows, без установки)»: распакуйте zip и запустите Obhod.exe
-- Android, Android TV — «Aristocrat NET (Android)»
+- Смартфоны и планшеты Android — «Aristocrat NET (Android, смартфон)»
+- Телевизоры и ТВ-приставки Android — «Aristocrat NET (Android TV)»
 - Ubuntu, Linux Mint, Debian — «Aristocrat NET (Linux DEB)»
 - Fedora — «Aristocrat NET (Linux RPM)»
 

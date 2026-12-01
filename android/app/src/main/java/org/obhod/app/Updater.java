@@ -80,9 +80,11 @@ final class Updater {
         }
     }
 
+    /** Файл под это устройство: 64-битный ARM — «смартфон» (arm64-v8a), иначе — «Android TV» (armeabi-v7a). */
     private static Pattern assetPattern() {
-        return Pattern.compile(priv() ? "^AristocratNET-Edward-[0-9.]+-android-universal\\.apk$"
-                : "^AristocratNET-[0-9.]+-android-universal\\.apk$");
+        boolean arm64 = java.util.Arrays.asList(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a");
+        String abi = arm64 ? "arm64-v8a" : "armeabi-v7a";
+        return Pattern.compile("^AristocratNET-" + (priv() ? "Edward-" : "") + "[0-9.]+-android-" + abi + "\\.apk$");
     }
 
     /** Проверить, если с прошлой проверки прошло 12 часов. */
