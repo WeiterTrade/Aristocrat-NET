@@ -20,6 +20,11 @@ env:
   GO_WIN7: "1.20.14"
   # Tor 13.5.x — последняя ветка с транспортами, работающими на Windows 7/8.
   TOR_LEGACY: "13.5.29"
+  # Релизы (публичный и закрытый Edward) — только из сборок ветки main.
+  PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+  # Edward Version и сборка разработчика уходят только в приватный репозиторий
+  # WeiterTrade/Aristocrat-NET-Edward (в них код подключения к серверу) — не в Artifacts.
+  EDWARD_UPLOAD_TOKEN: ${{ secrets.EDWARD_UPLOAD_TOKEN }}
 
 jobs:
   version:
@@ -119,10 +124,13 @@ jobs:
         env:
           DEV_DIRECT: ${{ secrets.DEV_DIRECT }}
           DEV_PASSWORD: ${{ secrets.DEV_PASSWORD }}
+          EDWARD_READ_TOKEN: ${{ secrets.EDWARD_READ_TOKEN }}
         run: |
           echo "DEVDIRECT=$(bash scripts/dev-direct.sh)" >> "$GITHUB_ENV"
           echo "DEVHASH=$(cd core && go run ./tools/devhash)" >> "$GITHUB_ENV"
+          echo "UPDTOKEN=$EDWARD_READ_TOKEN" >> "$GITHUB_ENV"
           [ -n "$DEV_PASSWORD" ] || echo "::warning::Секрет DEV_PASSWORD не задан — в сборке разработчика режим не откроется"
+          [ -n "$EDWARD_READ_TOKEN" ] || echo "::warning::Секрет EDWARD_READ_TOKEN не задан — Edward Version и сборка разработчика не будут обновляться сами"
       - name: Сборка Obhod.exe (x86, работает на Windows 7–11 x86/x64)
         working-directory: core
         run: |
@@ -131,10 +139,10 @@ jobs:
             -ldflags "-s -w -H=windowsgui -X main.appVersion=$V" -o ../build/win/Obhod.exe .
           # Edward Version — с маршрутом «Ебаная Чукотка» (код из секрета DEV_DIRECT).
           CGO_ENABLED=0 GOOS=windows GOARCH=386 go build -trimpath \
-            -ldflags "-s -w -H=windowsgui -X main.appVersion=$V -X main.edition=edward -X main.devDirectCode=$DEVDIRECT" -o ../build/win/ObhodEdward.exe .
+            -ldflags "-s -w -H=windowsgui -X main.appVersion=$V -X main.edition=edward -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/win/ObhodEdward.exe .
           # Сборка разработчика: раздача интернета, пароль — только хэш из секрета DEV_PASSWORD.
           CGO_ENABLED=0 GOOS=windows GOARCH=386 go build -tags dev -trimpath \
-            -ldflags "-s -w -H=windowsgui -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT" -o ../build/win/ObhodDev.exe .
+            -ldflags "-s -w -H=windowsgui -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/win/ObhodDev.exe .
       - name: Tor для Windows 7/8 (ветка 13.5)
         run: bash scripts/fetch-tor.sh windows-i686 build/win/tor-legacy "$TOR_LEGACY"
       - name: Tor для Windows 10/11 (актуальный)
@@ -147,10 +155,20 @@ jobs:
         run: |
           cp assets/obhod.ico build/win/
           sed 's/$/\r/' README.md > build/win/README.txt
+      - name: Edward Version и сборка разработчика — в Artifacts только зашифрованными
+        run: |
+          # _win-build нужен установщикам на Windows. Сами файлы Edward/разработчика с кодом подключения
+          # видны в Artifacts публичного репозитория — поэтому только зашифрованные ключом из секрета.
+          mkdir -p build/secret
+          mv build/win/ObhodEdward.exe build/win/ObhodDev.exe build/secret/
+          if [ -n "$EDWARD_UPLOAD_TOKEN" ]; then
+            tar cf - -C build/secret . | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:EDWARD_UPLOAD_TOKEN -out build/win/edward.bin
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: _win-build
           path: build/win
+          retention-days: 1
       - name: Портативная версия (zip, Windows 7–11)
         run: |
           mkdir -p dist build/portable/AristocratNET
@@ -158,16 +176,14 @@ jobs:
           cp -r build/win/tor-legacy build/portable/AristocratNET/tor
           (cd build/portable && zip -qr "../../dist/AristocratNET-Portable-$V-windows.zip" AristocratNET)
           mkdir -p dist-edward
-          cp build/win/ObhodEdward.exe build/portable/AristocratNET/Obhod.exe
+          cp build/secret/ObhodEdward.exe build/portable/AristocratNET/Obhod.exe
           (cd build/portable && zip -qr "../../dist-edward/AristocratNET-Edward-Portable-$V-windows.zip" AristocratNET)
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: dist/*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: edward-windows
-          path: dist-edward/*
+      - name: Edward Version (переносная) → приватный репозиторий
+        run: bash scripts/publish-edward.sh "$V" dist-edward/*
 
   # Установщик — Inno Setup (окно установки как у современных программ Windows), собирается на Windows.
   windows-setup:
@@ -188,11 +204,30 @@ jobs:
           choco install innosetup --version=6.2.2 --allow-downgrade --force -y --no-progress
           if ($LASTEXITCODE -ne 0) { Write-Host "Не удалось поставить 6.2.2 — используется Inno Setup из образа" }
           exit 0
+      - name: Расшифровать Edward Version и сборку разработчика
+        shell: bash
+        run: |
+          if [ -f build/win/edward.bin ]; then
+            mkdir -p build/secret
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:EDWARD_UPLOAD_TOKEN -in build/win/edward.bin | tar xf - -C build/secret
+            rm build/win/edward.bin
+            mv build/secret/ObhodEdward.exe build/secret/ObhodDev.exe build/win/
+          fi
       - name: Установщики Inno Setup — для пользователей и для разработчика
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           New-Item -ItemType Directory -Force dist, dist-dev, dist-edward | Out-Null
+          # Edward Version и сборка разработчика — расшифрованы шагом выше (если есть секрет).
+          $secret = Test-Path build/win/ObhodEdward.exe
+          $src = (Resolve-Path build/win).Path
+          if (-not $secret) {
+            & $iscc /Q "/DVERSION=$env:V" "/DVIVERSION=$env:WV" "/DSRC=$src" packaging/windows/obhod.iss
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Move-Item packaging/windows/AristocratNET-Setup-*.exe dist/
+            Write-Host "Нет секрета EDWARD_UPLOAD_TOKEN — установщики Edward Version и разработчика не собираются"
+            exit 0
+          }
           # Для разработчика и Edward Version — та же папка, но другой Obhod.exe.
           Copy-Item -Recurse build/win build/win-dev
           Move-Item -Force build/win-dev/ObhodDev.exe build/win-dev/Obhod.exe
@@ -217,15 +252,12 @@ jobs:
         with:
           name: windows-setup
           path: dist/*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: edward-windows-setup
-          path: dist-edward/*
-      # Сборка разработчика — только среди файлов запуска (Actions), в релиз не попадает.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: _dev-windows
-          path: dist-dev/*
+      - name: Установщики Edward Version и разработчика → приватный репозиторий
+        shell: bash
+        run: |
+          shopt -s nullglob
+          f=(dist-edward/* dist-dev/*)
+          [ ${#f[@]} -eq 0 ] || bash scripts/publish-edward.sh "$V" "${f[@]}"
 
   linux:
     needs: [version, test]
@@ -252,18 +284,20 @@ jobs:
         env:
           DEV_DIRECT: ${{ secrets.DEV_DIRECT }}
           DEV_PASSWORD: ${{ secrets.DEV_PASSWORD }}
+          EDWARD_READ_TOKEN: ${{ secrets.EDWARD_READ_TOKEN }}
         run: |
           echo "DEVDIRECT=$(bash scripts/dev-direct.sh)" >> "$GITHUB_ENV"
           echo "DEVHASH=$(cd core && go run ./tools/devhash)" >> "$GITHUB_ENV"
+          echo "UPDTOKEN=$EDWARD_READ_TOKEN" >> "$GITHUB_ENV"
       - name: Сборка obhod (linux/amd64, нативное окно + трей)
         working-directory: core
         run: |
           CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags gui -trimpath \
             -ldflags "-s -w -X main.appVersion=$V" -o ../build/linux/obhod .
           CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags gui -trimpath \
-            -ldflags "-s -w -X main.appVersion=$V -X main.edition=edward -X main.devDirectCode=$DEVDIRECT" -o ../build/obhod-edward .
+            -ldflags "-s -w -X main.appVersion=$V -X main.edition=edward -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/obhod-edward .
           CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags "gui dev" -trimpath \
-            -ldflags "-s -w -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT" -o ../build/obhod-dev .
+            -ldflags "-s -w -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/obhod-dev .
       - name: Tor для Linux
         run: bash scripts/fetch-tor.sh linux-x86_64 build/linux/tor
       - name: nfpm
@@ -293,14 +327,8 @@ jobs:
         with:
           name: linux
           path: dist/*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: edward-linux
-          path: dist-edward/*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: _dev-linux
-          path: dist-dev/*
+      - name: Edward Version и сборка разработчика (Linux) → приватный репозиторий
+        run: bash scripts/publish-edward.sh "$V" dist-edward/* dist-dev/*
 
   android:
     needs: [version, test]
@@ -361,6 +389,7 @@ jobs:
           fi
       - name: Сборка APK
         env:
+          EDWARD_READ_TOKEN: ${{ secrets.EDWARD_READ_TOKEN }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -377,7 +406,7 @@ jobs:
           for d in build/android/edward/*/; do
             cp "$d/libobhod.so" "android/app/src/main/jniLibs/$(basename "$d")/libobhod.so"
           done
-          gradle -p android --no-daemon assembleRelease -PappVersion="$V" -PappVersionCode="$CODE" -Pedition=edward
+          EDWARD_READ_TOKEN="$EDWARD_READ_TOKEN" gradle -p android --no-daemon assembleRelease -PappVersion="$V" -PappVersionCode="$CODE" -Pedition=edward
           for f in android/app/build/outputs/apk/release/*.apk; do
             abi=$(basename "$f" .apk | sed -E 's/^app-//; s/-release(-unsigned)?$//')
             cp "$f" "dist-edward/AristocratNET-Edward-$V-android-$abi.apk"
@@ -393,7 +422,36 @@ jobs:
         with:
           name: android
           path: dist/*
-      - uses: actions/upload-artifact@v4
+      - name: Edward Version (Android) → приватный репозиторий
+        run: bash scripts/publish-edward.sh "$V" dist-edward/AristocratNET-Edward-$V-android-universal.apk
+
+  # Релиз для всех: публичный репозиторий, «Aristocrat NET <версия>».
+  release:
+    needs: [version, windows, windows-setup, linux, android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      V: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: edward-android
-          path: dist-edward/*
+          name: windows
+          path: rel
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+          path: rel
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: rel
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: rel
+      - name: Релиз Aristocrat NET
+        run: bash scripts/publish-release.sh "$V" rel
