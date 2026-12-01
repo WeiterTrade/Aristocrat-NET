@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
         power.setOnClickListener(v -> toggle());
         findViewById(R.id.gear).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         findViewById(R.id.about).setOnClickListener(v -> showAbout());
+        updateBar = findViewById(R.id.updateBar);
+        updateBar.setOnClickListener(v -> startUpdate());
         shareBtn = findViewById(R.id.shareBtn);
         shareBtn.setOnClickListener(v -> startActivity(new Intent(this, ShareActivity.class)));
         ip.setFocusable(true); // на телевизоре — пультом
@@ -117,7 +119,8 @@ public class MainActivity extends Activity {
             ver = " " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
         }
-        String text = getString(R.string.about_text);
+        String text = (Prefs.edward() ? "Разработчик: Старый (Aristocrat TEAM)" : "Разработчик: Aristocrat TEAM")
+                + "\n\n" + getString(R.string.about_text);
         if (Prefs.edward()) {
             java.util.Set<String> dr = Prefs.devRoutes(this);
             text += "\n\nEdward Version\n«" + getString(R.string.route_moscow) + "»: "
@@ -127,6 +130,14 @@ public class MainActivity extends Activity {
                 .setTitle(getString(R.string.app_name) + ver)
                 .setMessage(text)
                 .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton("Проверить обновления", (d, w) -> {
+                    Toast.makeText(this, "Проверяю обновления…", Toast.LENGTH_SHORT).show();
+                    Updater.check(this, (v, err) -> {
+                        if (err != null) Toast.makeText(this, "Не удалось проверить: " + err, Toast.LENGTH_LONG).show();
+                        else if (v == null) Toast.makeText(this, "Установлена последняя версия", Toast.LENGTH_SHORT).show();
+                        showUpdateBar();
+                    });
+                })
                 .show();
     }
 
@@ -299,6 +310,48 @@ public class MainActivity extends Activity {
         super.onResume();
         BridgeShare.resume(this);
         ui.post(tick);
+        showUpdateBar();
+        Updater.maybeCheck(this);
+        if (getIntent().getBooleanExtra("update", false)) {
+            getIntent().removeExtra("update");
+            startUpdate();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+    }
+
+    private TextView updateBar;
+    private boolean updating;
+
+    private void showUpdateBar() {
+        String v = Updater.available(this);
+        if (updating) return;
+        if (v == null) {
+            updateBar.setVisibility(android.view.View.GONE);
+        } else {
+            updateBar.setText("Доступно обновление " + v + " — обновить");
+            updateBar.setVisibility(android.view.View.VISIBLE);
+        }
+    }
+
+    private void startUpdate() {
+        if (Updater.available(this) == null || updating) return;
+        updating = true;
+        updateBar.setVisibility(android.view.View.VISIBLE);
+        updateBar.setText("Скачиваю обновление…");
+        Updater.install(this, t -> {
+            if (t.isEmpty() || t.startsWith("Не удалось")) {
+                updating = false;
+                if (!t.isEmpty()) Toast.makeText(this, t, Toast.LENGTH_LONG).show();
+                showUpdateBar();
+            } else {
+                updateBar.setText(t);
+            }
+        });
     }
 
     @Override

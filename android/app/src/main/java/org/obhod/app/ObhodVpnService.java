@@ -196,6 +196,7 @@ public class ObhodVpnService extends VpnService {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         instance = this;
+        Updater.maybeCheck(this); // раз в 12 часов, пока работает обход
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
             stopAll();

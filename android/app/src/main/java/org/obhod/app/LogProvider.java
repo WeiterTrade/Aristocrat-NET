@@ -13,7 +13,8 @@ import java.io.FileNotFoundException;
 
 /**
  * Отдаёт файл журнала другому приложению (Telegram и т. п.) по кнопке «Отправить».
- * Только файлы из папки cache/logs, только чтение и только по выданному разрешению.
+ * Только файлы из папки cache/logs (и скачанное обновление из cache/updates — для установки),
+ * только чтение и только по выданному разрешению.
  */
 public class LogProvider extends ContentProvider {
     static String authority(android.content.Context c) {
@@ -24,10 +25,20 @@ public class LogProvider extends ContentProvider {
         return Uri.parse("content://" + authority(c) + "/" + Uri.encode(f.getName()));
     }
 
+    /** Скачанное обновление (cache/updates) — для системной установки. */
+    static Uri updateUri(android.content.Context c, File f) {
+        return Uri.parse("content://" + authority(c) + "/u/" + Uri.encode(f.getName()));
+    }
+
+    private static boolean isUpdate(Uri uri) {
+        java.util.List<String> p = uri.getPathSegments();
+        return p.size() == 2 && "u".equals(p.get(0));
+    }
+
     private File fileFor(Uri uri) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
         if (name == null || name.contains("/") || name.contains("..")) throw new FileNotFoundException();
-        File f = new File(new File(getContext().getCacheDir(), "logs"), name);
+        File f = new File(new File(getContext().getCacheDir(), isUpdate(uri) ? "updates" : "logs"), name);
         if (!f.isFile()) throw new FileNotFoundException(name);
         return f;
     }
@@ -56,6 +67,7 @@ public class LogProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        if (isUpdate(uri)) return "application/vnd.android.package-archive";
         return "text/plain";
     }
 

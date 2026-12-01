@@ -167,4 +167,22 @@
         android:textColor="#3DDC84"
         android:textSize="18sp"
         android:textStyle="bold" />
+
+    <!-- Доступно обновление: нажать — скачать и установить -->
+    <TextView
+        android:id="@+id/updateBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="52dp"
+        android:background="@drawable/btn_ghost"
+        android:focusable="true"
+        android:gravity="center"
+        android:paddingStart="18dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/gold_light"
+        android:textSize="14sp"
+        android:visibility="gone" />
 </FrameLayout>
