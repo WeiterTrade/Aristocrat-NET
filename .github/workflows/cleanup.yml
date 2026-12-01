@@ -1,0 +1,30 @@
+# Очистка: удаляет старые запуски сборки вместе с их файлами (Artifacts), кроме последнего
+# завершённого. Запуск вручную: Actions → «Очистка старых сборок» → Run workflow.
+name: Очистка старых сборок
+
+on: workflow_dispatch
+
+permissions:
+  actions: write
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - name: Удалить старые запуски (последний завершённый остаётся)
+        run: |
+          gh api --paginate "repos/$R/actions/runs?per_page=100" \
+            --jq '.workflow_runs[] | select(.status == "completed") | .id' > runs.txt
+          echo "Завершённых запусков: $(wc -l < runs.txt)"
+          tail -n +2 runs.txt | while read -r id; do
+            gh api -X DELETE "repos/$R/actions/runs/$id" > /dev/null && echo "Удалён запуск $id" || echo "Не удалось: $id"
+          done
+      - name: Удалить оставшиеся закрытые файлы (Edward, разработчик)
+        run: |
+          gh api --paginate "repos/$R/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | test("^(edward|_dev)")) | .id' | while read -r id; do
+            gh api -X DELETE "repos/$R/actions/artifacts/$id" > /dev/null && echo "Удалён файл $id"
+          done
