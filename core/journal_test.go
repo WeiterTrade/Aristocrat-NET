@@ -88,3 +88,12 @@ func readFileT(p string) (string, error) {
 	b, err := os.ReadFile(p)
 	return string(b), err
 }
+
+func TestJournalRunningLine(t *testing.T) {
+	jc := &jConn{start: time.Now().Add(-25 * time.Second)}
+	jc.note.host, jc.note.port, jc.note.via = "video.example", 443, StratDev
+	jc.out.Store(3 << 20)
+	if l := jc.line("", "ещё идёт"); !strings.Contains(l, "video.example:443 · сервер") || !strings.Contains(l, "↓3.0 МБ") || !strings.HasSuffix(l, "ещё идёт") {
+		t.Fatalf("строка: %s", l)
+	}
+}

@@ -93,3 +93,35 @@ func TestYouTubeHomeIPInRussia(t *testing.T) {
 		t.Error("в Казахстане правило не действует")
 	}
 }
+
+// Казахстанский адрес «местный» только для пользователя в Казахстане: на Чукотке видеосервер
+// Instagram в Казахстане (его выдают, видя IP компьютера-выхода) идёт через сервер, а не напрямую.
+func TestHomeCountryOnly(t *testing.T) {
+	dir := t.TempDir()
+	geo := filepath.Join(dir, "geoip")
+	// 5.0.0.x — Россия, 8.0.0.x — Казахстан
+	os.WriteFile(geo, []byte("83886080,83886335,RU\n134217728,134217983,KZ\n"), 0o600)
+	g := &GeoIP{}
+	if err := g.Load(geo); err != nil {
+		t.Fatal(err)
+	}
+	country := "RU"
+	l := &Local{Geo: g, Enabled: func() bool { return true }, UserCountry: func() string { return country },
+		Resolve: func(ctx context.Context, host string) ([]net.IP, error) {
+			return []net.IP{net.ParseIP("8.0.0.9")}, nil
+		}}
+	if l.DirectIP(net.ParseIP("8.0.0.1")) || l.Direct("instagram.fukk2-1.fna.fbcdn.net") {
+		t.Error("пользователю в России казахстанский адрес — «местный»")
+	}
+	if !l.DirectIP(net.ParseIP("5.0.0.1")) {
+		t.Error("российский адрес в России не «местный»")
+	}
+	country = "KZ"
+	if !l.DirectIP(net.ParseIP("8.0.0.1")) || l.DirectIP(net.ParseIP("5.0.0.1")) {
+		t.Error("Казахстан")
+	}
+	country = "" // страна неизвестна — как раньше: Россия и Казахстан
+	if !l.DirectIP(net.ParseIP("8.0.0.1")) || !l.DirectIP(net.ParseIP("5.0.0.1")) {
+		t.Error("страна неизвестна")
+	}
+}

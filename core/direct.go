@@ -186,7 +186,7 @@ func (l *Local) Direct(host string) bool {
 		return false
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		return localCountries[l.Geo.Country(ip)]
+		return l.homeCountry(l.Geo.Country(ip))
 	}
 	if l.Resolve == nil {
 		return false
@@ -201,7 +201,7 @@ func (l *Local) Direct(host string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	ips, err := l.Resolve(ctx, host)
-	direct := err == nil && len(ips) > 0 && localCountries[l.Geo.Country(ips[0])]
+	direct := err == nil && len(ips) > 0 && l.homeCountry(l.Geo.Country(ips[0]))
 	ttl := 10 * time.Minute
 	if err != nil {
 		ttl = time.Minute
@@ -220,7 +220,20 @@ func (l *Local) DirectIP(ip net.IP) bool {
 	if l == nil || (l.Enabled != nil && !l.Enabled()) || !l.Geo.Loaded() {
 		return false
 	}
-	return localCountries[l.Geo.Country(ip)]
+	return l.homeCountry(l.Geo.Country(ip))
+}
+
+// homeCountry — сервер в стране самого пользователя (по адресу). Россия и Казахстан вместе —
+// только пока страна пользователя неизвестна: иначе пользователю в России казахстанский
+// видеосервер Instagram (его выдают по IP компьютера-выхода в Казахстане) казался бы «местным»
+// и шёл бы напрямую из России, где Instagram заблокирован.
+func (l *Local) homeCountry(cc string) bool {
+	if l.UserCountry != nil {
+		if u := l.UserCountry(); localCountries[u] {
+			return cc == u
+		}
+	}
+	return localCountries[cc]
 }
 
 // YouTube и его серверы видео и картинок.

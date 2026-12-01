@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,12 @@ type Resolver struct {
 	// Override — для тестов: фиксированные адреса доменов.
 	Override map[string][]net.IP
 	logf     func(string, ...any)
+	// Via — через какой путь идти к DNS-серверам (nil или nil-результат — напрямую).
+	// «Ебаная Чукотка»: DNS через сервер — там, где пользователь, зашифрованный DNS заблокирован.
+	Via func() Upstream
+	// dohDown — до этого времени DoH недоступен: сразу системный DNS, без ожидания.
+	dohDown time.Time
+	dohLog  time.Time
 }
 
 func NewResolver(preferred string, logf func(string, ...any)) *Resolver {
@@ -49,6 +56,13 @@ func NewResolver(preferred string, logf func(string, ...any)) *Resolver {
 	tr := &http.Transport{
 		Proxy: nil, // DoH идёт напрямую, но с обходом DPI
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if r.Via != nil {
+				if u := r.Via(); u != nil {
+					h, p, _ := net.SplitHostPort(addr)
+					port, _ := strconv.Atoi(p)
+					return u.Dial(ctx, h, port)
+				}
+			}
 			c, err := netDial(ctx, network, addr) // при приёме интернета с телефона — через него
 			if err != nil {
 				return nil, err
@@ -93,7 +107,11 @@ func (r *Resolver) Lookup(ctx context.Context, host string) ([]net.IP, error) {
 		return e.ips, nil
 	}
 	order := []string{r.preferred}
+	down := time.Now().Before(r.dohDown)
 	r.mu.Unlock()
+	if down {
+		return r.system(host)
+	}
 	for _, k := range dohOrder {
 		if k != order[0] {
 			order = append(order, k)
@@ -101,17 +119,26 @@ func (r *Resolver) Lookup(ctx context.Context, host string) ([]net.IP, error) {
 	}
 
 	var lastErr error
+	tried := 0
 	for _, srv := range order {
 		url, ok := DoHServers[srv]
 		if !ok {
 			continue
 		}
-		ips4, ttl, err := r.query(ctx, url, host, 1)
+		if tried == 3 || ctx.Err() != nil {
+			break // остальные серверы того же рода, а время запроса не бесконечно
+		}
+		tried++
+		qctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		ips4, ttl, err := r.query(qctx, url, host, 1)
+		cancel()
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		ips6, _, _ := r.query(ctx, url, host, 28)
+		qctx, cancel = context.WithTimeout(ctx, 2500*time.Millisecond)
+		ips6, _, _ := r.query(qctx, url, host, 28)
+		cancel()
 		ips := append(ips4, ips6...)
 		if len(ips) == 0 {
 			return nil, fmt.Errorf("домен %s не найден", host)
@@ -124,14 +151,33 @@ func (r *Resolver) Lookup(ctx context.Context, host string) ([]net.IP, error) {
 		r.mu.Unlock()
 		return ips, nil
 	}
-	// Запасной вариант — системный DNS (может быть подменён провайдером).
-	if r.logf != nil {
-		r.logf("DoH недоступен (%v), использую системный DNS для %s", lastErr, host)
+	// DoH недоступен (заблокирован): 2 минуты не пытаемся, сразу системный DNS — без ожидания
+	// на каждом запросе. Через 2 минуты — снова попытка DoH.
+	r.mu.Lock()
+	r.dohDown = time.Now().Add(2 * time.Minute)
+	logIt := time.Since(r.dohLog) > 10*time.Minute
+	if logIt {
+		r.dohLog = time.Now()
 	}
+	r.mu.Unlock()
+	if r.logf != nil && logIt {
+		r.logf("Зашифрованный DNS недоступен (%v) — пока использую системный DNS", shortErr(lastErr))
+	}
+	return r.system(host)
+}
+
+// system — системный DNS (может быть подменён провайдером). Своё время ожидания: запрос мог
+// уже израсходовать своё на попытки DoH. Ответ кэшируется на минуту.
+func (r *Resolver) system(host string) ([]net.IP, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
 	addrs, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
-	if err != nil {
+	if err != nil || len(addrs) == 0 {
 		return nil, fmt.Errorf("не удалось узнать адрес %s: зашифрованный DNS недоступен, системный DNS не ответил", host)
 	}
+	r.mu.Lock()
+	r.cache[host] = cacheEntry{addrs, time.Now().Add(time.Minute)}
+	r.mu.Unlock()
 	return addrs, nil
 }
 

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -399,5 +400,45 @@ func TestExitAlwaysAuto(t *testing.T) {
 	defer d.StopExit()
 	if r := d.agent.eng.route(); r != RouteAuto {
 		t.Fatalf("маршрут выхода: %s", r)
+	}
+}
+
+// Сервер раздачи не должен быть открытым HTTP-прокси: без ключа доступа — никуда.
+func TestDirectShareNotOpenHTTPProxy(t *testing.T) {
+	dir := t.TempDir()
+	a := &App{dir: dir}
+	a.s = defaultSettings()
+	a.s.Route = RouteDPI
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	a.s.DevDirectPort = ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	a.res = NewResolver("cloudflare", t.Logf)
+	a.eng = NewEngine(a.res, t.Logf)
+	a.tor = NewTor(t.Logf)
+	a.warp = NewWarp(dir, t.Logf)
+	a.ads = NewAdBlock(dir, nil)
+	d := newDevServer(a)
+	if err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Stop()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "SECRET") }))
+	defer site.Close()
+	host := strings.TrimPrefix(site.URL, "http://")
+	for _, req := range []string{
+		"CONNECT " + host + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n",
+		"GET " + site.URL + "/ HTTP/1.1\r\nHost: " + host + "\r\n\r\n",
+	} {
+		c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", a.s.DevDirectPort), &tls.Config{InsecureSkipVerify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, req)
+		b, _ := io.ReadAll(c)
+		c.Close()
+		if strings.Contains(string(b), "200") || strings.Contains(string(b), "SECRET") {
+			t.Fatalf("сервер раздачи сработал как открытый прокси: %q", b)
+		}
 	}
 }

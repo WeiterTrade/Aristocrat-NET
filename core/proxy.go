@@ -395,8 +395,15 @@ func (e *Engine) handle(c net.Conn) {
 	if j := e.Journal; j != nil && e.JournalOn != nil && e.JournalOn.Load() {
 		jc := &jConn{Conn: c, start: time.Now()}
 		c = jc
+		// Долгое соединение (видео, зависшая загрузка) — отметка «ещё идёт», не дожидаясь закрытия.
+		tm := time.AfterFunc(20*time.Second, func() {
+			if l := jc.line(e.JournalAs, "ещё идёт"); l != "" {
+				j(l)
+			}
+		})
 		defer func() {
-			if l := jc.line(e.JournalAs); l != "" {
+			tm.Stop()
+			if l := jc.line(e.JournalAs, ""); l != "" {
 				j(l)
 			}
 		}()
@@ -415,6 +422,11 @@ func (e *Engine) handle(c net.Conn) {
 	}
 	if b[0] == 0x05 {
 		e.handleSOCKS(c, br)
+		return
+	}
+	if e.Share != nil {
+		// Раздача «Ебаная Чукотка»: вход только по SOCKS5 с ключом доступа. HTTP-прокси без входа
+		// сделал бы сервер открытым прокси для всего интернета (его находят сканеры).
 		return
 	}
 	req, err := http.ReadRequest(br)

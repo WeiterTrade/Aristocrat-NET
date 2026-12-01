@@ -163,7 +163,7 @@ func humanSize(n int64) string {
 }
 
 // line — строка журнала о завершённом соединении ("" — писать нечего).
-func (c *jConn) line(prefix string) string {
+func (c *jConn) line(prefix, running string) string {
 	c.note.mu.Lock()
 	host, port, via, result := c.note.host, c.note.port, c.note.via, c.note.result
 	c.note.mu.Unlock()
@@ -173,6 +173,9 @@ func (c *jConn) line(prefix string) string {
 	res := "ок"
 	if result != "" {
 		res = result
+	}
+	if running != "" {
+		res = running
 	}
 	return fmt.Sprintf("%s%s:%d · %s · %s · ↓%s ↑%s · %s", prefix, host, port, viaName(via),
 		time.Since(c.start).Round(10*time.Millisecond), humanSize(c.out.Load()), humanSize(c.in.Load()), res)

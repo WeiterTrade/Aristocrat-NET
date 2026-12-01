@@ -1103,6 +1103,16 @@ func main() {
 	a.eng = NewEngine(a.res, a.logf)
 	a.eng.Journal, a.eng.JournalOn = a.jr.add, &a.detailOn
 	a.eng.Tor = a.tor
+	// «Ебаная Чукотка»: DNS — тоже через сервер разработчика (там, где пользователь, зашифрованный
+	// DNS бывает заблокирован, а системный подменён), пока сервер на связи.
+	a.res.Via = func() Upstream {
+		if a.eng.route() == RouteMoscow {
+			if l := a.eng.devLink(); l != nil && l.WaitReady(0) {
+				return l
+			}
+		}
+		return nil
+	}
 	a.warp = NewWarp(a.dir, a.logf)
 	a.warp.DialTLS = a.eng.dialTLSBypass
 	go a.watchTorBridges()
