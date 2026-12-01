@@ -11,10 +11,12 @@ import (
 	"io"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/lxn/walk"
+	"github.com/lxn/win"
 )
 
 // showAnt — показывать антенну раздачи на главном экране.
@@ -121,6 +123,7 @@ func (u *nativeUI) devItems(st Settings) []*sItem {
 		toggleRow("Выход в интернет через этот компьютер", u.a.dev.ExitStatus(), u.a.dev.ExitOn(), u.toggleExit),
 		row("Ключ и код подключения", "", "", u.open("devkey")),
 		row("Журнал подключений", "", "", u.open("devlog")),
+		row("Защита портов", "", guardStatus(u.a.dir), func() { guard.ports = nil; u.open("devports")() }),
 		{kind: kRow, title: "Выключить режим разработчика", danger: true, act: func() {
 			u.a.devLock()
 			u.showPage()
@@ -173,6 +176,8 @@ func (u *nativeUI) devPage(id string) *sPage {
 				{label: "Восстановить из файла", act: u.devOpenFile},
 			}},
 		}}
+	case "devports":
+		return u.guardPage()
 	case "devlog":
 		return &sPage{title: "Журнал подключений", parent: "root", items: []*sItem{
 			{kind: kButtons, btns: []*sBtn{
@@ -321,4 +326,108 @@ func readSmallFile(p string) (string, error) {
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
 	return string(b), err
+}
+
+// ---------------------------------------------------------------------------
+// Защита портов (см. portguard.go).
+
+var guard struct {
+	ports []guardPort
+	rdp   int
+	busy  bool
+}
+
+func guardStatus(dir string) string {
+	if guardActive(dir) {
+		return "Включена"
+	}
+	return "Выключена"
+}
+
+func (u *nativeUI) guardPage() *sPage {
+	if guard.ports == nil {
+		guard.ports, guard.rdp = guardList()
+	}
+	items := []*sItem{
+		{kind: kText, title: "Брандмауэр Windows закроет снаружи все порты, кроме отмеченных. Открытыми по умолчанию " +
+			"остаются раздача Aristocrat, Jellyfin, Audiobookshelf и удалённый рабочий стол. Программы на этом компьютере " +
+			"работают как обычно — закрываются только входящие подключения из интернета."},
+		{kind: kText, title: "После включения программа спросит, работает ли доступ к серверу. Нет ответа за " +
+			strconv.Itoa(guardWait) + " секунд — всё само вернётся как было."},
+		section("Открыты снаружи"),
+	}
+	for i := range guard.ports {
+		p := &guard.ports[i]
+		title := strconv.Itoa(p.Port)
+		if p.Proc != "" {
+			title += " · " + p.Proc
+		}
+		items = append(items, toggleRow(title, p.Note, p.Keep || p.Locked, func() {
+			if p.Locked {
+				u.showToast("Этот порт закрывать нельзя — пропадёт доступ к серверу")
+				return
+			}
+			p.Keep = !p.Keep
+			u.showPage()
+		}))
+	}
+	btns := []*sBtn{{label: "Включить защиту", primary: true, act: u.guardOn}}
+	if guardActive(u.a.dir) {
+		btns[0].label = "Применить"
+		btns = append(btns, &sBtn{label: "Снять защиту", act: u.guardOff})
+	}
+	items = append(items, &sItem{kind: kButtons, btns: btns},
+		&sItem{kind: kButtons, btns: []*sBtn{{label: "Обновить список", act: func() {
+			guard.ports = nil
+			u.showPage()
+		}}}})
+	return &sPage{title: "Защита портов", parent: "root", items: items}
+}
+
+func (u *nativeUI) guardOn() {
+	if guard.busy {
+		return
+	}
+	guard.busy = true
+	ports := append([]guardPort(nil), guard.ports...)
+	u.showToast("Включаю защиту — Windows спросит разрешение…")
+	go func() {
+		err := guardApply(u.a.dir, ports, guard.rdp)
+		u.mw.Synchronize(func() {
+			defer func() { guard.busy = false; u.showPage() }()
+			if err != nil {
+				walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconWarning)
+				return
+			}
+			r := walk.MsgBox(u.mw, appTitle, "Защита включена.\n\nПроверьте, что доступ к серверу есть (удалённый рабочий стол "+
+				"не отключился, Jellyfin открывается). Оставить защиту?\n\nЕсли не ответить за "+strconv.Itoa(guardWait)+
+				" секунд, всё вернётся как было.", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion)
+			if guardConfirm(u.a.dir, r == win.IDYES) {
+				u.showToast("Защита портов включена")
+			} else if r == win.IDYES {
+				walk.MsgBox(u.mw, appTitle, "Не успели подтвердить — брандмауэр вернулся к прежним настройкам. Включите защиту ещё раз.", walk.MsgBoxIconInformation)
+			} else {
+				u.showToast("Вернул брандмауэр как было")
+			}
+		})
+	}()
+}
+
+func (u *nativeUI) guardOff() {
+	if guard.busy {
+		return
+	}
+	guard.busy = true
+	go func() {
+		err := guardRemove(u.a.dir)
+		u.mw.Synchronize(func() {
+			guard.busy = false
+			if err != nil {
+				walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconWarning)
+			} else {
+				u.showToast("Защита снята — брандмауэр как до неё")
+			}
+			u.showPage()
+		})
+	}()
 }
