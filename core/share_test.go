@@ -48,6 +48,9 @@ func TestShareSendReceive(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := rx.Offer()
+	for end := time.Now().Add(3 * time.Second); o == nil && time.Now().Before(end); o = rx.Offer() {
+		time.Sleep(20 * time.Millisecond) // приёмник мог ещё не дописать предложение
+	}
 	if o == nil || o.Count != 2 || o.From != "Телефон" {
 		t.Fatalf("предложение: %+v", o)
 	}
