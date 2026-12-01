@@ -24,14 +24,37 @@
             android:id="@+id/copyLog"
             android:layout_width="wrap_content"
             android:layout_height="44dp"
-            android:background="@drawable/btn_primary"
+            android:background="@drawable/btn_ghost"
             android:focusable="true"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:text="@string/copy"
             android:textAllCaps="false"
             android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/sendLog"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/btn_primary"
+            android:focusable="true"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/log_send"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF" />
     </LinearLayout>
+
+    <Switch
+        android:id="@+id/detailLog"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:focusable="true"
+        android:text="@string/log_detail"
+        android:textColor="@color/light"
+        android:textSize="14sp" />
 
     <ScrollView
         android:id="@+id/logScroll"

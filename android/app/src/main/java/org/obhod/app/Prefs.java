@@ -127,6 +127,9 @@ final class Prefs {
     /** Российские и казахстанские сайты — напрямую, с настоящим IP. */
     static boolean adBlock(Context c) { return get(c).getBoolean("ad_block", true); }
 
+    /** Подробный журнал (каждое соединение): по умолчанию — в Edward Version. */
+    static boolean detailLog(Context c) { return get(c).getBoolean("detail_log", edward()); }
+
     static boolean keepLocal(Context c) { return get(c).getBoolean("keep_local", true); }
 
     /** В России Spotify и подобные — через Tor. */

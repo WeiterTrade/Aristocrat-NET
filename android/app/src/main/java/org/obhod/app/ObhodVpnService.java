@@ -153,7 +153,7 @@ public class ObhodVpnService extends VpnService {
         Log.i(TAG, line);
         synchronized (LOG) {
             LOG.addLast(line);
-            while (LOG.size() > 200) LOG.removeFirst();
+            while (LOG.size() > 1000) LOG.removeFirst();
         }
     }
 
@@ -347,6 +347,8 @@ public class ObhodVpnService extends VpnService {
             cmd.add(Prefs.keepLocal(this) ? "on" : "off");
             cmd.add("-geo-tor");
             cmd.add(vpn && Prefs.geoTor(this) ? "on" : "off");
+            cmd.add("-detail-log");
+            cmd.add(Prefs.detailLog(this) ? "on" : "off");
             if (!vpn) cmd.add("-plain"); // только раздача: без обхода блокировок
             if (share) {
                 cmd.add("-share-listen");

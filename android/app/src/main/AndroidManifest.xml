@@ -101,6 +101,13 @@
             </intent-filter>
         </service>
 
+        <!-- Файл журнала для «Отправить» (Telegram и т. п.) -->
+        <provider
+            android:name=".LogProvider"
+            android:authorities="${applicationId}.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- Tor работает в отдельном процессе: если он упадёт (например, из-за моста),
              приложение и VPN продолжат работать. -->
         <service
