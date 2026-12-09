@@ -23,7 +23,7 @@ public class AboutActivity extends BaseActivity {
         } catch (Exception ignored) {
         }
         ((TextView) findViewById(R.id.aboutName)).setText("Aristocrat NET");
-        ((TextView) findViewById(R.id.aboutVer)).setText("Версия " + ver + (Prefs.edward() ? " · Edward Version" : ""));
+        ((TextView) findViewById(R.id.aboutVer)).setText("Версия " + ver + (Prefs.edward() ? " · Privat Version" : ""));
         ((TextView) findViewById(R.id.aboutDev)).setText(Prefs.edward()
                 ? "Разработчик: Старый (Aristocrat TEAM)" : "Разработчик: Aristocrat TEAM");
         ((TextView) findViewById(R.id.aboutText)).setText(R.string.about_text);

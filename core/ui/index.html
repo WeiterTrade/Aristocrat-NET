@@ -306,6 +306,16 @@ function renderHome(s) {
   $('ver').textContent = 'v' + s.version;
   $('aboutVer').textContent = 'версия ' + s.version;
   if (s.developer) $('aboutDev').textContent = s.developer;
+  if (s.news && !window._newsShown) { // сообщение для своих — один раз после обновления
+    window._newsShown = true;
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = '<div class="card"><h3 style="margin:0 0 8px;color:var(--goldl)">Сообщение</h3><p style="font-size:15px">' + esc(s.news) +
+      '</p><div class="btns" style="justify-content:flex-end"><button class="btn">Понятно</button></div></div>';
+    m.querySelector('button').onclick = () => m.remove();
+    document.body.appendChild(m);
+    api('news/seen', {}).catch(() => {});
+  }
   if (s.update && s.update.version && s.update.version !== window._updNotified) {
     window._updNotified = s.update.version;
     toast('Доступно обновление ' + s.update.version + ' — Настройки → «Обновление»');

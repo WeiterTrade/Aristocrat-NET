@@ -95,7 +95,7 @@ public class LogActivity extends BaseActivity {
         } catch (Exception ignored) {
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("Журнал Aristocrat NET ").append(ver).append(Prefs.edward() ? " Edward Version" : "").append('\n');
+        sb.append("Журнал Aristocrat NET ").append(ver).append(Prefs.edward() ? " Privat Version" : "").append('\n');
         sb.append("Устройство: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(", Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Время: ").append(new java.util.Date()).append('\n');

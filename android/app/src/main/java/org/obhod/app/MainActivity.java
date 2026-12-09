@@ -106,6 +106,22 @@ public class MainActivity extends BaseActivity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
         }
         if (b == null) askBridgesOnce();
+        if (b == null) showNewsOnce();
+    }
+
+    private static final String NEWS_ID = "2026-12-chai";
+    private static final String NEWS_TEXT = "Дорогие Бездельники, Никого ебать не надо. (Ты знаешь, кому это адресовано.) "
+            + "Эдик хорошей работы. В январе тебя хотят, позвать на чай!";
+
+    /** Сообщение для своих (Privat Version) — один раз после обновления. Новое — новый NEWS_ID. */
+    private void showNewsOnce() {
+        if (!Prefs.edward() || NEWS_ID.equals(Prefs.get(this).getString("news_seen", ""))) return;
+        Prefs.get(this).edit().putString("news_seen", NEWS_ID).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Сообщение")
+                .setMessage(NEWS_TEXT)
+                .setPositiveButton("Понятно", null)
+                .show();
     }
 
     /** Первый запуск: предложить получить мосты Tor (в России без них Tor не подключится). */

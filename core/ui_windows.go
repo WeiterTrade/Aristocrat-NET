@@ -448,6 +448,7 @@ type nativeUI struct {
 	toast             string
 	themeInit         bool   // палитра темы уже выставлена
 	updNotified       string // о какой новой версии уже сообщили
+	newsAsked         bool   // сообщение для своих уже проверено
 	toastAt           time.Time
 }
 
@@ -1314,6 +1315,13 @@ func (u *nativeUI) ticker(done <-chan struct{}) {
 			}
 			if u.view == viewSettings {
 				u.refreshPage()
+			}
+			if !u.newsAsked { // сообщение для своих — один раз после обновления
+				u.newsAsked = true
+				if t := u.a.pendingNews(); t != "" {
+					u.a.markNewsSeen()
+					walk.MsgBox(u.mw, appTitle, t, walk.MsgBoxIconInformation)
+				}
 			}
 			if v := updateState().Version; v != "" && v != u.updNotified {
 				u.updNotified = v

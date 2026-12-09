@@ -57,7 +57,7 @@ func developerCredit() string {
 // versionLabel — версия для интерфейса (у Edward Version — с подписью).
 func versionLabel() string {
 	if edition == "edward" {
-		return appVersion + " · Edward Version"
+		return appVersion + " · Privat Version"
 	}
 	return appVersion
 }
@@ -90,13 +90,14 @@ type Settings struct {
 	SysProxy      bool              `json:"sys_proxy"`
 	DoH           string            `json:"doh"`
 	AutoStart     bool              `json:"auto_start"`
-	KeepLocal     bool              `json:"keep_local"`                // российские и казахстанские сайты — напрямую, с настоящим IP
-	GeoTor        bool              `json:"geo_tor"`                   // в России: Spotify и др. закрытые для России сервисы — через Tor
-	AdBlock       bool              `json:"adblock"`                   // блокировать рекламу и слежку
-	BridgesAsked  bool              `json:"bridges_asked"`             // при первом запуске уже предлагали получить мосты
-	CloseAction   string            `json:"close_action"`              // крестик окна: "" — спрашивать, tray — в трей, quit — выход
-	DetailLog     bool              `json:"detail_log"`                // подробный журнал: строка на каждое соединение
-	Theme         string            `json:"theme,omitempty"`           // тема: "" (ночная «Орбита») | light (дневная)
+	KeepLocal     bool              `json:"keep_local"`    // российские и казахстанские сайты — напрямую, с настоящим IP
+	GeoTor        bool              `json:"geo_tor"`       // в России: Spotify и др. закрытые для России сервисы — через Tor
+	AdBlock       bool              `json:"adblock"`       // блокировать рекламу и слежку
+	BridgesAsked  bool              `json:"bridges_asked"` // при первом запуске уже предлагали получить мосты
+	CloseAction   string            `json:"close_action"`  // крестик окна: "" — спрашивать, tray — в трей, quit — выход
+	DetailLog     bool              `json:"detail_log"`    // подробный журнал: строка на каждое соединение
+	Theme         string            `json:"theme,omitempty"`
+	NewsSeen      string            `json:"news_seen,omitempty"`       // какое сообщение для своих уже показано           // тема: "" (ночная «Орбита») | light (дневная)
 	DevMode       bool              `json:"dev_mode,omitempty"`        // сборка разработчика: режим разработчика включён (по паролю)
 	DevDirect     bool              `json:"dev_direct,omitempty"`      // сборка разработчика: раздача включена
 	DevExit       bool              `json:"dev_exit,omitempty"`        // сборка разработчика: этот компьютер — выход в интернет для сервера
@@ -673,6 +674,7 @@ func (a *App) state() map[string]any {
 		"developer":   developerCredit(),
 		"update":      updateState(),
 		"edward":      a.routeState(),
+		"news":        a.pendingNewsLocked(),
 	}
 }
 
@@ -975,6 +977,10 @@ func (a *App) routes(mux *http.ServeMux, shutdown func()) {
 	mux.HandleFunc("/api/asked", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		a.setBridgesAsked()
 		writeJSON(w, 200, a.state())
+	}))
+	mux.HandleFunc("/api/news/seen", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		a.markNewsSeen()
+		writeJSON(w, 200, map[string]any{})
 	}))
 	mux.HandleFunc("/api/update/check", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)

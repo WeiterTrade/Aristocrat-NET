@@ -55,12 +55,12 @@ NOTES
 # Релиз создаёт первая из параллельных сборок, остальные дописывают в него свои файлы.
 for i in 1 2 3 4 5; do
   gh release view "v$V" -R "$REPO" >/dev/null 2>&1 && break
-  gh release create "v$V" -R "$REPO" --title "Aristocrat NET $V — Edward Version" \
+  gh release create "v$V" -R "$REPO" --title "Aristocrat NET $V — Privat Version" \
     --notes-file edward-notes.md >/dev/null 2>&1 && break
   sleep $((i * 4))
 done
 # Описание — одинаковое у всех, на случай если релиз создан прежней версией сценария.
-gh release edit "v$V" -R "$REPO" --title "Aristocrat NET $V — Edward Version" --notes-file edward-notes.md >/dev/null || true
+gh release edit "v$V" -R "$REPO" --title "Aristocrat NET $V — Privat Version" --notes-file edward-notes.md >/dev/null || true
 args=()
 for f in "$@"; do args+=("$f#$(label "$f")"); done
 gh release upload "v$V" -R "$REPO" --clobber "${args[@]}"

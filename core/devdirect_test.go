@@ -15,14 +15,14 @@ func TestEditionGatesMoscowRoute(t *testing.T) {
 	if !devBuild && (directAvailable() || NewDirectLink(t.TempDir(), t.Logf) != nil) {
 		t.Fatal("в сборке для всех пользователей есть «Ебаная Чукотка»")
 	}
-	if !devBuild && strings.Contains(versionLabel(), "Edward") {
-		t.Fatal("в сборке для всех пользователей написано Edward Version")
+	if !devBuild && strings.Contains(versionLabel(), "Privat") {
+		t.Fatal("в сборке для всех пользователей написано Privat Version")
 	}
 	edition = "edward"
 	if !directAvailable() || NewDirectLink(t.TempDir(), t.Logf) == nil {
 		t.Fatal("в Edward Version нет «Ебаной Чукотки»")
 	}
-	if !strings.Contains(versionLabel(), "Edward Version") {
-		t.Fatal("нет подписи Edward Version")
+	if !strings.Contains(versionLabel(), "Privat Version") {
+		t.Fatal("нет подписи Privat Version")
 	}
 }

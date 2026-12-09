@@ -22,7 +22,7 @@
   #define VERNAME "Aristocrat NET " + VERSION + " (разработчик)"
 #elif defined(EDWARD)
   #define SETUPNAME "AristocratNET-Edward-Setup"
-  #define VERNAME "Aristocrat NET " + VERSION + " Edward Version"
+  #define VERNAME "Aristocrat NET " + VERSION + " Privat Version"
 #else
   #define SETUPNAME "AristocratNET-Setup"
   #define VERNAME "Aristocrat NET " + VERSION
