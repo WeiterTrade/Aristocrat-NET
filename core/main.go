@@ -916,6 +916,21 @@ func (a *App) routes(mux *http.ServeMux, shutdown func()) {
 		}
 		writeJSON(w, 200, map[string]string{"key": k})
 	}))
+	mux.HandleFunc("/api/dev/happ", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		if a.dev == nil || !a.settings().DevMode {
+			devErr(w, errors.New("режим разработчика выключен"))
+			return
+		}
+		if r.Method == http.MethodPost {
+			a.dev.NewHappKey()
+		}
+		link, err := a.dev.HappLink()
+		if devErr(w, err) {
+			return
+		}
+		sub, _ := a.dev.HappSubURL()
+		writeJSON(w, 200, map[string]string{"link": link, "sub": sub})
+	}))
 	mux.HandleFunc("/api/dev/key/import", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Text string `json:"text"`

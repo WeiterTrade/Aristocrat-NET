@@ -161,6 +161,22 @@ func (u *nativeUI) devPage(id string) *sPage {
 					})
 				}()
 			}}}},
+			section("Ссылка для Happ (iPhone)"),
+			{kind: kText, title: "Для тех, у кого нет нашего приложения (iPhone). Подписка: в Happ появится «Для Сумасшедших " +
+				"Яблочников» с сервером «🇰🇿 Mr. Aristocrat». Если Happ не примет подписку — добавьте просто ссылку на сервер. " +
+				"«Новая ссылка» — старые сразу перестают работать."},
+			{kind: kButtons, btns: []*sBtn{
+				{label: "Копировать подписку", primary: true, act: func() { u.devHapp(false, true) }},
+				{label: "Ссылка на сервер", act: func() { u.devHapp(false, false) }},
+			}},
+			{kind: kButtons, btns: []*sBtn{
+				{label: "Новая ссылка", act: func() {
+					if walk.MsgBox(u.mw, appTitle, "Сделать новую ссылку для Happ? Старые подписка и ссылка сразу перестанут работать у всех, кто их добавил.",
+						walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == win.IDYES {
+						u.devHapp(true, true)
+					}
+				}},
+			}},
 			section("Ключ сервера"),
 			{kind: kText, title: "Ключ — сертификат сервера и ключ доступа. Сохраните копию: после переустановки Windows " +
 				"восстановите ключ, и код подключения останется прежним — пересобирать приложения не придётся. Никому его не передавайте."},
@@ -428,6 +444,28 @@ func (u *nativeUI) guardOff() {
 				u.showToast("Защита снята — брандмауэр как до неё")
 			}
 			u.showPage()
+		})
+	}()
+}
+
+// devHapp — скопировать подписку (sub) или ссылку на сервер для Happ (renew — сначала заменить ключ).
+func (u *nativeUI) devHapp(renew, sub bool) {
+	go func() {
+		if renew {
+			u.a.dev.NewHappKey()
+		}
+		link, err := u.a.dev.HappLink()
+		msg := "Ссылка на сервер скопирована"
+		if sub && err == nil {
+			link, err = u.a.dev.HappSubURL()
+			msg = "Подписка для Happ скопирована"
+		}
+		u.mw.Synchronize(func() {
+			if err != nil {
+				walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconInformation)
+			} else if walk.Clipboard().SetText(link) == nil {
+				u.showToast(msg)
+			}
 		})
 	}()
 }

@@ -97,6 +97,7 @@ type DevServer struct {
 	agent      *exitAgent // этот компьютер — выход для сервера
 	directPort int
 	directErr  string
+	happ       string // ключ для Happ (протокол Trojan)
 }
 
 func newDevServer(a *App) *DevServer {
@@ -575,7 +576,7 @@ func (d *DevServer) Start() error {
 			return nil
 		}
 		return d.check(user[32:], pass)
-	}, OnExit: d.holdExit, Exit: d.dialExit})
+	}, OnExit: d.holdExit, Exit: d.dialExit, Trojan: d.checkHapp, Sub: d.happSub})
 	a := d.a
 	a.sharing.Store(true)
 	go a.startUpstreams(false)
@@ -636,4 +637,124 @@ func (d *DevServer) Code() (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("d1:%s:%d:%s:%s", ip, port, fp, tok), nil
+}
+
+// ---------------------------------------------------------------------------
+// Ключ для Happ (iPhone и др.): вход по протоколу Trojan, отдельный от кода подключения
+// приложений. «Новая ссылка» — старая сразу перестаёт работать.
+
+func (d *DevServer) happKey() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.happ != "" {
+		return d.happ
+	}
+	p := d.path("happ.key")
+	if b, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(b))) >= 16 {
+		d.happ = strings.TrimSpace(string(b))
+		return d.happ
+	}
+	d.happ = newHappSecret()
+	_ = os.WriteFile(p, []byte(d.happ), 0o600)
+	return d.happ
+}
+
+func newHappSecret() string {
+	const abc = "abcdefghijkmnpqrstuvwxyz23456789"
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = abc[int(b[i])%len(abc)]
+	}
+	return string(b)
+}
+
+// NewHappKey — новый ключ для Happ (старая ссылка перестаёт работать).
+func (d *DevServer) NewHappKey() {
+	k := newHappSecret()
+	d.mu.Lock()
+	d.happ = k
+	d.mu.Unlock()
+	_ = os.WriteFile(d.path("happ.key"), []byte(k), 0o600)
+	d.addJournal(time.Now().Format("02.01 15:04") + " · ссылка для Happ заменена — старая больше не работает")
+}
+
+// HappLink — ссылка для Happ: в приложении появится подключение «Ебаная Чукотка».
+func (d *DevServer) HappLink() (string, error) {
+	d.mu.Lock()
+	port := d.directPort
+	d.mu.Unlock()
+	if !d.On() {
+		return "", errors.New("сначала включите раздачу")
+	}
+	ip, _, err := publicIP()
+	if err != nil || net.ParseIP(ip) == nil || net.ParseIP(ip).To4() == nil {
+		return "", errors.New("не удалось узнать внешний IP-адрес этого компьютера")
+	}
+	return trojanLink(d.happKey(), ip, port, happServerName), nil
+}
+
+// happSubToken — токен ссылки-подписки (меняется вместе с ключом для Happ).
+func (d *DevServer) happSubToken() string {
+	sum := sha256.Sum256([]byte("aristonet-sub|" + d.happKey()))
+	return hex.EncodeToString(sum[:12])
+}
+
+// HappSubURL — ссылка-подписка: в Happ появится подписка «Для Сумасшедших Яблочников»
+// с сервером «🇰🇿 Mr. Aristocrat».
+func (d *DevServer) HappSubURL() (string, error) {
+	link, err := d.HappLink()
+	if err != nil {
+		return "", err
+	}
+	at := strings.Index(link, "@")
+	q := strings.Index(link, "?")
+	return "https://" + link[at+1:q] + "/sub/" + d.happSubToken(), nil
+}
+
+// happSub — содержимое подписки (ссылка на сервер) для своего токена.
+func (d *DevServer) happSub(tok, host string) string {
+	if !hmac.Equal([]byte(tok), []byte(d.happSubToken())) {
+		return ""
+	}
+	d.mu.Lock()
+	port := d.directPort
+	d.mu.Unlock()
+	// Адрес сервера — тот, по которому Happ пришёл за подпиской; если его нет — внешний IP.
+	ip := ""
+	if h, _, err := net.SplitHostPort(host); err == nil && net.ParseIP(h) != nil {
+		ip = h
+	} else if net.ParseIP(host) != nil {
+		ip = host
+	}
+	if ip == "" {
+		var err error
+		if ip, _, err = publicIP(); err != nil {
+			return ""
+		}
+	}
+	return trojanLink(d.happKey(), ip, port, happServerName) + "\n"
+}
+
+// checkHapp — вход по Trojan: пароль совпадает с ключом для Happ.
+func (d *DevServer) checkHapp(hash string) *ShareClient {
+	sum := sha256.Sum224([]byte(d.happKey()))
+	if !hmac.Equal([]byte(hash), []byte(hex.EncodeToString(sum[:]))) {
+		return nil
+	}
+	now := time.Now()
+	d.mu.Lock()
+	c := d.clients["happ"]
+	isNew := c == nil
+	if isNew {
+		c = &devClient{ID: "happ", Name: "Happ (iPhone и др.)", First: now, stats: &ShareClient{}}
+		d.clients["happ"] = c
+	}
+	gap := now.Sub(c.Last)
+	c.Last = now
+	d.mu.Unlock()
+	if isNew || gap > 15*time.Minute {
+		d.addJournal(fmt.Sprintf("%s подключился: %s", now.Format("02.01 15:04"), describeClient(c)))
+	}
+	return c.stats
 }

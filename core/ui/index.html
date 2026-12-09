@@ -527,6 +527,14 @@ $('page').addEventListener('click', async e => {
   else if (a === 'devexit') { try { render(await api('dev/exit', { on: !S.dev.exit })); } catch (e) { toast(e.message); } }
   else if (a === 'devshare') { try { render(await api('dev/share', { on: !S.dev.share })); } catch (e) { toast(e.message); } }
   else if (a === 'devlock') { if (confirm('Выключить режим разработчика? Раздача тоже выключится.')) { render(await api('dev/lock', {})); } }
+  else if (a === 'devhapp' || a === 'devhappsub' || a === 'devhappnew') {
+    if (a === 'devhappnew' && !confirm('Сделать новую ссылку для Happ? Старые подписка и ссылка сразу перестанут работать у всех, кто их добавил.')) return;
+    try {
+      const r = await api('dev/happ', a === 'devhappnew' ? {} : undefined);
+      await copyText(a === 'devhapp' ? r.link : r.sub);
+      toast(a === 'devhapp' ? 'Ссылка на сервер скопирована' : 'Подписка для Happ скопирована');
+    } catch (e) { toast(e.message); }
+  }
   else if (a === 'devcode') { if (S.dev.code) { await copyText(S.dev.code); toast('Код скопирован — вставьте его в секрет DEV_DIRECT'); } else toast('Сначала включите раздачу'); }
   else if (a === 'devkeycopy') { try { const r = await api('dev/key'); await copyText(r.key); toast('Ключ скопирован — храните его в надёжном месте'); } catch (e) { toast(e.message); } }
   else if (cmd === 'devsave') { try { const r = await api('dev/key/save', { where: k }); alert('Ключ сохранён:\n' + r.paths.join('\n')); } catch (e) { alert(e.message); } }
@@ -627,6 +635,9 @@ function devKeyHtml(s) {
   const shown = code ? (code.length > 30 ? code.slice(0, 14) + '…' + code.slice(-8) : code) : 'появится после включения раздачи';
   return `<div class="sec">Код подключения</div><div class="note">Код: <b>${esc(shown)}</b>. Вставьте его в секрет GitHub DEV_DIRECT — в пользовательских сборках появится маршрут «Ебаная Чукотка». Нужен белый IP и открытый порт 443 (или 8443).</div>
     <div class="btns"><button class="btn" data-a="devcode">Копировать код подключения</button></div>
+    <div class="sec">Ссылка для Happ (iPhone)</div><div class="note">Для тех, у кого нет нашего приложения (iPhone). Подписка: в Happ появится «Для Сумасшедших Яблочников» с сервером «🇰🇿 Mr. Aristocrat». Если Happ не примет подписку — добавьте просто ссылку на сервер. «Новая ссылка» — старые сразу перестают работать.</div>
+    <div class="btns"><button class="btn" data-a="devhappsub">Копировать подписку</button><button class="btn ghost" data-a="devhapp">Ссылка на сервер</button></div>
+    <div class="btns"><button class="btn ghost" data-a="devhappnew">Новая ссылка</button></div>
     <div class="sec">Ключ сервера</div><div class="note">Ключ — сертификат сервера и ключ доступа. Сохраните копию: после переустановки системы восстановите ключ, и код подключения останется прежним — пересобирать приложения не придётся. Никому его не передавайте.</div>
     <div class="btns"><button class="btn ghost" data-a="devkeycopy">Копировать ключ</button><button class="btn ghost" data-a="devsave:home">Сохранить в файл</button></div>
     <div class="btns"><button class="btn ghost" data-a="devsave:cloud">Сохранить в облако</button></div>

@@ -424,6 +424,16 @@ func (e *Engine) handle(c net.Conn) {
 		e.handleSOCKS(c, br)
 		return
 	}
+	if e.Share != nil && (b[0] >= '0' && b[0] <= '9' || b[0] >= 'a' && b[0] <= 'f') {
+		if hash, ok := trojanHead(br); ok { // Happ и др. по протоколу Trojan
+			e.handleTrojan(c, br, hash)
+			return
+		}
+	}
+	if e.Share != nil && e.Share.Sub != nil && b[0] == 'G' {
+		e.serveSub(c, br)
+		return
+	}
 	if e.Share != nil {
 		// Раздача «Ебаная Чукотка»: вход только по SOCKS5 с ключом доступа. HTTP-прокси без входа
 		// сделал бы сервер открытым прокси для всего интернета (его находят сканеры).

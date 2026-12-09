@@ -23,6 +23,11 @@ type ShareAuth struct {
 	OnExit func(c net.Conn, br *bufio.Reader)
 	// Exit — соединение с сайтом через компьютер-выход (ошибка — выхода нет, идём сами).
 	Exit func(host string, port int) (net.Conn, error)
+	// Trojan — вход по протоколу Trojan (Happ на iPhone и др.): hex(SHA224(пароль)); nil — не пускать.
+	Trojan func(hash string) *ShareClient
+	// Sub — подписка для Happ (GET /sub/<токен>): содержимое; "" — нет такой подписки.
+	// host — адрес сервера, по которому пришёл запрос (из заголовка Host).
+	Sub func(token, host string) string
 }
 
 // countConn считает байты соединения пользователя раздачи.

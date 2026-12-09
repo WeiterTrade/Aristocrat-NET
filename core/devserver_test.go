@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -440,5 +442,90 @@ func TestDirectShareNotOpenHTTPProxy(t *testing.T) {
 		if strings.Contains(string(b), "200") || strings.Contains(string(b), "SECRET") {
 			t.Fatalf("сервер раздачи сработал как открытый прокси: %q", b)
 		}
+	}
+}
+
+// Happ (iPhone и др.): вход по протоколу Trojan с ключом для Happ; чужой ключ — отказ;
+// «Новая ссылка» — старый ключ перестаёт работать.
+func TestDirectShareTrojanHapp(t *testing.T) {
+	dir := t.TempDir()
+	a := &App{dir: dir}
+	a.s = defaultSettings()
+	a.s.Route = RouteDPI
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	a.s.DevDirectPort = ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	a.res = NewResolver("cloudflare", t.Logf)
+	a.eng = NewEngine(a.res, t.Logf)
+	a.tor = NewTor(t.Logf)
+	a.warp = NewWarp(dir, t.Logf)
+	a.ads = NewAdBlock(dir, nil)
+	a.jr = newJournal(dir)
+	d := newDevServer(a)
+	if err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Stop()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "VIA-TROJAN") }))
+	defer site.Close()
+	sh, sp, _ := net.SplitHostPort(strings.TrimPrefix(site.URL, "http://"))
+	port, _ := strconv.Atoi(sp)
+	try := func(pass string) string {
+		c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", a.s.DevDirectPort), &tls.Config{InsecureSkipVerify: true, ServerName: "www.microsoft.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		sum := sha256.Sum224([]byte(pass))
+		msg := []byte(hex.EncodeToString(sum[:]) + "\r\n")
+		msg = append(msg, 1, 1)
+		msg = append(msg, net.ParseIP(sh).To4()...)
+		msg = append(msg, byte(port>>8), byte(port), '\r', '\n')
+		msg = append(msg, []byte("GET / HTTP/1.1\r\nHost: "+sh+"\r\nConnection: close\r\n\r\n")...)
+		c.Write(msg)
+		b, _ := io.ReadAll(c)
+		return string(b)
+	}
+	key := d.happKey()
+	if r := try(key); !strings.Contains(r, "VIA-TROJAN") {
+		t.Fatalf("Trojan с верным ключом не работает: %q", r)
+	}
+	if r := try("wrong-password-123456"); strings.Contains(r, "VIA-TROJAN") {
+		t.Fatal("пустил с чужим ключом")
+	}
+	d.NewHappKey()
+	if r := try(key); strings.Contains(r, "VIA-TROJAN") {
+		t.Fatal("старый ключ работает после «Новая ссылка»")
+	}
+	if r := try(d.happKey()); !strings.Contains(r, "VIA-TROJAN") {
+		t.Fatal("новый ключ не работает")
+	}
+	// подписка: свой токен — ссылка с названием сервера и заголовок с названием подписки; чужой — 404
+	getSub := func(path string) string {
+		c, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", a.s.DevDirectPort), &tls.Config{InsecureSkipVerify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, "GET "+path+" HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+		b, _ := io.ReadAll(c)
+		return string(b)
+	}
+	if r := getSub("/sub/" + d.happSubToken()); !strings.Contains(r, "200 OK") || !strings.Contains(r, "profile-title: base64:") {
+		t.Fatalf("подписка: %q", r)
+	} else {
+		body := r[strings.Index(r, "\r\n\r\n")+4:]
+		dec, _ := base64.StdEncoding.DecodeString(body)
+		if !strings.HasPrefix(string(dec), "trojan://"+d.happKey()+"@") {
+			t.Fatalf("в подписке: %q", dec)
+		}
+	}
+	if r := getSub("/sub/0000"); !strings.Contains(r, "404") {
+		t.Fatalf("чужая подписка: %q", r)
+	}
+	if l := trojanLink("abc", "1.2.3.4", 443, "Ебаная Чукотка"); !strings.HasPrefix(l, "trojan://abc@1.2.3.4:443?security=tls") || !strings.Contains(l, "#%D0%95") {
+		t.Fatalf("ссылка: %s", l)
 	}
 }
