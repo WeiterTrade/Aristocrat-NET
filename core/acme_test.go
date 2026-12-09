@@ -188,12 +188,15 @@ func TestACMEObtainTLSALPN(t *testing.T) {
 	d.acme.cert, d.acme.host, d.acme.notAfter = &c, host, time.Now().Add(80*24*time.Hour)
 	d.acme.mu.Unlock()
 	for sni, want := range map[string]string{host: host, "www.microsoft.com": "www.microsoft.com"} {
-		cc, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{ServerName: sni, InsecureSkipVerify: true})
+		cc, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{ServerName: sni, InsecureSkipVerify: true, NextProtos: []string{"h2", "http/1.1"}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := cc.ConnectionState().PeerCertificates[0].Subject.CommonName; got != want {
 			t.Errorf("SNI %s: сертификат %s", sni, got)
+		}
+		if p := cc.ConnectionState().NegotiatedProtocol; sni == host && p == "h2" {
+			t.Errorf("для Happ согласован HTTP/2 — подписка не загрузится")
 		}
 		cc.Close()
 	}

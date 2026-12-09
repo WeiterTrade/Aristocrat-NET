@@ -323,6 +323,9 @@ func (d *DevServer) tlsConfigFor(base *tls.Config) *tls.Config {
 		if le != nil && h.ServerName == leHost {
 			c := base.Clone()
 			c.Certificates = []tls.Certificate{*le}
+			// Только HTTP/1.1: подписка отдаётся по HTTP/1.1, а Happ при «h2» ждёт HTTP/2
+			// («Required SETTINGS preface not received»). Trojan на это не смотрит.
+			c.NextProtos = []string{"http/1.1"}
 			return c, nil
 		}
 		return nil, nil // самодельный сертификат
