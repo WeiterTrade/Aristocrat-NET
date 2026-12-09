@@ -165,6 +165,7 @@ func (u *nativeUI) devPage(id string) *sPage {
 			{kind: kText, title: "Для тех, у кого нет нашего приложения (iPhone). Подписка: в Happ появится «Для Сумасшедших " +
 				"Яблочников» с сервером «🇰🇿 Mr. Aristocrat». Если Happ не примет подписку — добавьте просто ссылку на сервер. " +
 				"«Новая ссылка» — старые сразу перестают работать."},
+			{kind: kText, title: "Сертификат: " + u.a.dev.ACMEStatus()},
 			{kind: kButtons, btns: []*sBtn{
 				{label: "Копировать подписку", primary: true, act: func() { u.devHapp(false, true) }},
 				{label: "Ссылка на сервер", act: func() { u.devHapp(false, false) }},

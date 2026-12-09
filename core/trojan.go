@@ -176,7 +176,13 @@ const (
 )
 
 // trojanLink — ссылка для Happ и подобных приложений (Xray / sing-box).
-func trojanLink(pass, ip string, port int, name string) string {
+// realHost — имя с настоящим сертификатом («…sslip.io»): тогда без «не проверять сертификат»;
+// "" — только самодельный сертификат (подключение по IP, allowInsecure).
+func trojanLink(pass, ip string, port int, name, realHost string) string {
+	if realHost != "" {
+		return "trojan://" + pass + "@" + realHost + ":" + strconv.Itoa(port) +
+			"?security=tls&type=tcp&sni=" + realHost + "&alpn=http%2F1.1&fp=chrome#" + urlEscapeFragment(name)
+	}
 	return "trojan://" + pass + "@" + ip + ":" + strconv.Itoa(port) +
 		"?security=tls&type=tcp&sni=www.microsoft.com&alpn=http%2F1.1&fp=chrome&allowInsecure=1#" + urlEscapeFragment(name)
 }

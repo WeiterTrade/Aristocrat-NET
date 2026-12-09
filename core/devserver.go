@@ -97,11 +97,13 @@ type DevServer struct {
 	agent      *exitAgent // этот компьютер — выход для сервера
 	directPort int
 	directErr  string
-	happ       string // ключ для Happ (протокол Trojan)
+	happ       string    // ключ для Happ (протокол Trojan)
+	acme       acmeState // настоящий сертификат Let's Encrypt (для Happ)
 }
 
 func newDevServer(a *App) *DevServer {
 	d := &DevServer{a: a, clients: map[string]*devClient{}}
+	d.acme.challenge = map[string]*tls.Certificate{}
 	if b, err := os.ReadFile(d.path("dev-journal.txt")); err == nil {
 		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 		if len(lines) > 300 {
@@ -481,6 +483,7 @@ func (a *App) devState() map[string]any {
 		m["clouds"] = CloudDirs()
 		m["exit"] = a.dev.ExitOn()
 		m["exit_status"] = a.dev.ExitStatus()
+		m["acme"] = a.dev.ACMEStatus()
 	}
 	return m
 }
@@ -545,6 +548,8 @@ func (d *DevServer) Start() error {
 		return fmt.Errorf("не удалось создать сертификат: %w", err)
 	}
 	cfg := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}
+	d.acmeLoad()
+	cfg = d.tlsConfigFor(cfg) // + настоящий сертификат Let's Encrypt для Happ
 	var ln net.Listener
 	port := d.a.settings().DevDirectPort
 	ports := []int{port}
@@ -585,6 +590,7 @@ func (d *DevServer) Start() error {
 	d.direct, d.directPort, d.directErr = eng, port, ""
 	d.mu.Unlock()
 	d.a.logf("Раздача включена: порт %d", port)
+	go d.acmeLoop()
 	return nil
 }
 
@@ -691,7 +697,8 @@ func (d *DevServer) HappLink() (string, error) {
 	if err != nil || net.ParseIP(ip) == nil || net.ParseIP(ip).To4() == nil {
 		return "", errors.New("не удалось узнать внешний IP-адрес этого компьютера")
 	}
-	return trojanLink(d.happKey(), ip, port, happServerName), nil
+	rh, _ := d.happHost()
+	return trojanLink(d.happKey(), ip, port, happServerName, rh), nil
 }
 
 // happSubToken — токен ссылки-подписки (меняется вместе с ключом для Happ).
@@ -709,6 +716,7 @@ func (d *DevServer) HappSubURL() (string, error) {
 	}
 	at := strings.Index(link, "@")
 	q := strings.Index(link, "?")
+	// С настоящим сертификатом — https://…sslip.io (Happ ему доверяет), иначе — по IP.
 	return "https://" + link[at+1:q] + "/sub/" + d.happSubToken(), nil
 }
 
@@ -733,7 +741,8 @@ func (d *DevServer) happSub(tok, host string) string {
 			return ""
 		}
 	}
-	return trojanLink(d.happKey(), ip, port, happServerName) + "\n"
+	rh, _ := d.happHost()
+	return trojanLink(d.happKey(), ip, port, happServerName, rh) + "\n"
 }
 
 // checkHapp — вход по Trojan: пароль совпадает с ключом для Happ.

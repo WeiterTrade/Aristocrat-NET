@@ -636,6 +636,7 @@ function devKeyHtml(s) {
   return `<div class="sec">Код подключения</div><div class="note">Код: <b>${esc(shown)}</b>. Вставьте его в секрет GitHub DEV_DIRECT — в пользовательских сборках появится маршрут «Ебаная Чукотка». Нужен белый IP и открытый порт 443 (или 8443).</div>
     <div class="btns"><button class="btn" data-a="devcode">Копировать код подключения</button></div>
     <div class="sec">Ссылка для Happ (iPhone)</div><div class="note">Для тех, у кого нет нашего приложения (iPhone). Подписка: в Happ появится «Для Сумасшедших Яблочников» с сервером «🇰🇿 Mr. Aristocrat». Если Happ не примет подписку — добавьте просто ссылку на сервер. «Новая ссылка» — старые сразу перестают работать.</div>
+    <div class="note">Сертификат: ${esc(d.acme || '—')}</div>
     <div class="btns"><button class="btn" data-a="devhappsub">Копировать подписку</button><button class="btn ghost" data-a="devhapp">Ссылка на сервер</button></div>
     <div class="btns"><button class="btn ghost" data-a="devhappnew">Новая ссылка</button></div>
     <div class="sec">Ключ сервера</div><div class="note">Ключ — сертификат сервера и ключ доступа. Сохраните копию: после переустановки системы восстановите ключ, и код подключения останется прежним — пересобирать приложения не придётся. Никому его не передавайте.</div>

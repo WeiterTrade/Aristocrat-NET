@@ -525,7 +525,10 @@ func TestDirectShareTrojanHapp(t *testing.T) {
 	if r := getSub("/sub/0000"); !strings.Contains(r, "404") {
 		t.Fatalf("чужая подписка: %q", r)
 	}
-	if l := trojanLink("abc", "1.2.3.4", 443, "Ебаная Чукотка"); !strings.HasPrefix(l, "trojan://abc@1.2.3.4:443?security=tls") || !strings.Contains(l, "#%D0%95") {
+	if l := trojanLink("abc", "1.2.3.4", 443, "Ебаная Чукотка", ""); !strings.HasPrefix(l, "trojan://abc@1.2.3.4:443?security=tls") || !strings.Contains(l, "allowInsecure=1") || !strings.Contains(l, "#%D0%95") {
 		t.Fatalf("ссылка: %s", l)
+	}
+	if l := trojanLink("abc", "1.2.3.4", 443, "x", "1-2-3-4.sslip.io"); !strings.HasPrefix(l, "trojan://abc@1-2-3-4.sslip.io:443?") || strings.Contains(l, "allowInsecure") || !strings.Contains(l, "sni=1-2-3-4.sslip.io") {
+		t.Fatalf("ссылка с настоящим сертификатом: %s", l)
 	}
 }

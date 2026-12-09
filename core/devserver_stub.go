@@ -27,6 +27,7 @@ func (d *DevServer) ExitOn() bool                      { return false }
 func (d *DevServer) ExitStatus() string                { return "" }
 func (d *DevServer) HappLink() (string, error)         { return "", errNoDev }
 func (d *DevServer) HappSubURL() (string, error)       { return "", errNoDev }
+func (d *DevServer) ACMEStatus() string                { return "" }
 func (d *DevServer) NewHappKey()                       {}
 
 func CloudDirs() []string { return nil }
