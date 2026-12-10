@@ -398,6 +398,7 @@ type nativeUI struct {
 	flag     image.Image
 	flagCC   string
 	lastSig  string
+	fx       filesUI // передача файлов (Privat Version)
 	quitting bool
 	toldTray bool
 	maxed    bool
@@ -1316,6 +1317,7 @@ func (u *nativeUI) ticker(done <-chan struct{}) {
 			if u.view == viewSettings {
 				u.refreshPage()
 			}
+			u.filesTick()
 			if !u.newsAsked { // сообщение для своих — один раз после обновления
 				u.newsAsked = true
 				if t := u.a.pendingNews(); t != "" {

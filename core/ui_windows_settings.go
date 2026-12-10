@@ -127,6 +127,9 @@ func (u *nativeUI) buildPage(id string) sPage {
 	if p := u.devPage(id); p != nil {
 		return *p
 	}
+	if p := u.filesPage(id); p != nil {
+		return *p
+	}
 	switch id {
 	case "route":
 		p := u.radioPage("Режим работы", routeIDs(), RouteNames, routeHints, st.Route,
@@ -348,6 +351,7 @@ func (u *nativeUI) buildPage(id string) sPage {
 		row("При закрытии окна", "", closeNames[st.CloseAction], u.open("close")),
 		row("Порт прокси", "", strconv.Itoa(st.Port), u.open("port")),
 	)
+	items = append(items, u.filesItems()...)
 	items = append(items, u.lanItems()...)
 	items = append(items, u.devItems(st)...)
 	items = append(items,
@@ -497,6 +501,8 @@ func (u *nativeUI) refreshPage() {
 		if t := u.sitesText(); u.teSites.Text() != t {
 			_ = u.teSites.SetText(t)
 		}
+	case "files":
+		u.layoutPage() // ход отправки и новые полученные
 	}
 	u.setPane.Invalidate()
 }

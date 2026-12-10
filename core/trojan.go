@@ -143,6 +143,9 @@ func (e *Engine) trojanUDP(c net.Conn, br *bufio.Reader) {
 			}
 			ip = ips[0]
 		}
+		if e.NoLocal && isLocalIP(ip) { // в локальную сеть сервера — нельзя
+			continue
+		}
 		_, _ = pc.WriteToUDP(data, &net.UDPAddr{IP: ip, Port: port})
 	}
 }

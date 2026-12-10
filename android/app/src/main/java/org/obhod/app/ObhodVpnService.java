@@ -373,6 +373,17 @@ public class ObhodVpnService extends VpnService {
             cmd.add(vpn && Prefs.geoTor(this) ? "on" : "off");
             cmd.add("-detail-log");
             cmd.add(Prefs.detailLog(this) ? "on" : "off");
+            if (Prefs.edward()) {
+                // Privat Version: входящие файлы ядро кладёт сюда, дальше — FileInbox («Загрузки»);
+                // домашняя сеть разработчика — известная с прошлого раза (ядро уточнит у сервера).
+                File inbox = new File(data, "inbox");
+                //noinspection ResultOfMethodCallIgnored
+                inbox.mkdirs();
+                cmd.add("-inbox");
+                cmd.add(inbox.getAbsolutePath());
+                cmd.add("-home-nets");
+                cmd.add(Prefs.get(this).getString("home_nets", ""));
+            }
             if (!vpn) cmd.add("-plain"); // только раздача: без обхода блокировок
             if (share) {
                 cmd.add("-share-listen");
@@ -405,6 +416,19 @@ public class ObhodVpnService extends VpnService {
             // Весь интернет — через туннель, а домашняя сеть (Chromecast, телевизор, принтер, роутер),
             // точка доступа и широковещательные запросы поиска устройств — мимо него, как без VPN.
             for (String[] r : publicRoutes()) b.addRoute(r[0], Integer.parseInt(r[1]));
+            // Privat Version, «Ебаная Чукотка»: домашняя сеть разработчика (роутер, NAS…) — тоже в туннель,
+            // ядро отправит её через сервер на компьютер-выход.
+            if (Prefs.edward() && "moscow".equals(route)) {
+                for (String n : Prefs.get(this).getString("home_nets", "").split(",")) {
+                    String[] pr = n.trim().split("/");
+                    if (pr.length != 2) continue;
+                    try {
+                        b.addRoute(pr[0], Integer.parseInt(pr[1]));
+                    } catch (Exception e) {
+                        log("Домашняя сеть " + n + ": " + e.getMessage());
+                    }
+                }
+            }
             try {
                 b.addAddress("fd66:6f62:686f::1", 128).addRoute("2000::", 3); // только глобальные IPv6
             } catch (Exception e) {
@@ -619,6 +643,13 @@ public class ObhodVpnService extends VpnService {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                 String l;
                 while ((l = r.readLine()) != null) {
+                    if (l.startsWith("@file\t") || l.startsWith("@home\t")) { // служебные строки ядра
+                        String[] f = l.split("\t", -1);
+                        ObhodVpnService svc = instance;
+                        if (svc != null && f[0].equals("@file") && f.length >= 4) FileInbox.received(svc, f[1], f[2], f[3]);
+                        else if (svc != null && f[0].equals("@home")) FileInbox.homeNets(svc, f[1]);
+                        continue;
+                    }
                     log(l);
                     String mm = l.replaceFirst("^\\d\\d:\\d\\d:\\d\\d ", "");
                     if (mm.startsWith("Tor: через snowflake не подключается")) switchBridges(1);

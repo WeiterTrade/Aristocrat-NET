@@ -12,7 +12,9 @@ import (
 
 type ShareClient struct {
 	Up, Down, Active atomic.Int64
-	Exit             bool // это не пользователь, а компьютер-выход (соединение для чужого трафика)
+	Exit             bool   // это не пользователь, а компьютер-выход (соединение для чужого трафика)
+	ID               string // номер установки приложения Privat Version ("" — Happ и др.: без файлов)
+	LAN              bool   // пускать в домашнюю сеть разработчика (через компьютер-выход)
 }
 
 type ShareAuth struct {
@@ -28,6 +30,12 @@ type ShareAuth struct {
 	// Sub — подписка для Happ (GET /sub/<токен>): содержимое; "" — нет такой подписки.
 	// host — адрес сервера, по которому пришёл запрос (из заголовка Host).
 	Sub func(token, host string) string
+	// ExitLAN — соединение с домашней сетью разработчика через компьютер-выход (только для LAN-клиентов).
+	ExitLAN func(host string, port int) (net.Conn, error)
+	// Home — домашние подсети разработчика («192.168.8.0/24,…»; "" — выход не подключён).
+	Home func() string
+	// Files — почтовый ящик файлов (HTTP поверх этого соединения) для пользователя cl.
+	Files func(c net.Conn, br *bufio.Reader, cl *ShareClient)
 }
 
 // countConn считает байты соединения пользователя раздачи.

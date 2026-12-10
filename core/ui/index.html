@@ -259,6 +259,7 @@
   </div>
 </div>
 
+<input type="file" id="filepick" style="display:none">
 <script>
 const TOKEN = location.hash.slice(1);
 const $ = id => document.getElementById(id);
@@ -401,7 +402,7 @@ const radios = {
   country: ['Страна IP через Tor', s => s.countries, 'tor_country'],
   close: ['При закрытии окна', () => closeNames, 'close_action'],
 };
-const titles = { devlogin: 'Режим разработчика', devkey: 'Ключ и код подключения', devlog: 'Журнал подключений', send: 'Отправить мосты', custom: 'Свои мосты', test: 'Проверить сайт', sites: 'Подобранные сайты', port: 'Порт прокси', logs: 'Журнал' };
+const titles = { files: 'Передача файлов', filesto: 'Кому отправить', devlogin: 'Режим разработчика', devkey: 'Ключ и код подключения', devlog: 'Журнал подключений', send: 'Отправить мосты', custom: 'Свои мосты', test: 'Проверить сайт', sites: 'Подобранные сайты', port: 'Порт прокси', logs: 'Журнал' };
 
 function renderPage() {
   if (!S || !page) return;
@@ -448,6 +449,7 @@ function renderPage() {
         row({ t: 'При закрытии окна', v: nameOf(closeNames, st.close_action || ''), nav: 1, a: 'go:close' }),
         row({ t: 'Порт прокси', v: String(st.port), nav: 1, a: 'go:port' }),
       ]) +
+      filesSection(s) +
       lanSection(s) +
       devSection(s) +
       sec('Другие', [
@@ -459,6 +461,8 @@ function renderPage() {
       ]);
     return;
   }
+  if (page === 'files') { renderFiles(s, el); return; }
+  if (page === 'filesto') { renderFilesTo(el); return; }
   if (el.dataset.p === page) { if (page === 'sites') renderSites(); return; } // поля ввода не перерисовываем
   el.dataset.p = page;
   if (page === 'custom') el.innerHTML = `<div class="note">Мосты WebTunnel или obfs4 из Telegram-бота @GetBridgesBot, по одному в строке. Перед запуском программа проверит их и возьмёт самые быстрые.</div>
@@ -504,7 +508,7 @@ function go(p) {
   window.scrollTo(0, 0);
   if (p) renderPage();
 }
-function back() { if (!page) return; go(page === 'root' ? null : page === 'send' ? 'custom' : 'root'); }
+function back() { if (!page) return; go(page === 'root' ? null : page === 'send' ? 'custom' : page === 'filesto' ? 'files' : 'root'); }
 
 async function save(patch) {
   try { render(await api('settings', Object.assign({}, S.settings, patch))); } catch (e) { toast(e.message); }
@@ -519,6 +523,9 @@ $('page').addEventListener('click', async e => {
     if (k === 'route' && v === 'moscow' && S.settings.route !== v && !confirm('Подключиться через разработчика?\n\nИнтернет пойдёт через сервер разработчика: сайты увидят его IP. Разработчик увидит имя вашего устройства, ваш IP-адрес, город и страну, версию приложения и объём трафика.')) return;
     await save({ [k]: v }); go('root');
   }
+  else if (a === 'filepick') $('filepick').click();
+  else if (a === 'filesopen') api('files/open', {}).catch(e => toast(e.message));
+  else if (cmd === 'sendto') sendTo(a.slice(7));
   else if (a === 'devunlock') devUnlock();
   else if (a === 'savelog') { try { const r = await api('journal/save', {}); alert('Журнал сохранён:\n' + r.path + '\n\nОтправьте этот файл разработчику.'); } catch (e) { toast(e.message); } }
   else if (a === 'lanshare') { if (S.lan && S.lan.share) lanShare(false, false); else askShare(); }
@@ -589,6 +596,59 @@ $('page').addEventListener('click', async e => {
 const BOT = 'https://t.me/GetBridgesBot';
 
 // ---------- режим разработчика (сборка разработчика) ----------
+// ---------- передача файлов (Privat Version) ----------
+let pickedFile = null, filePeers = null, filePeersErr = '', fileSeq = null;
+function filesSection(s) {
+  if (!s.files) return '';
+  return sec('Privat Version', [row({ t: 'Передача файлов', s: s.files.home ? 'Файлы и домашняя сеть разработчика' : 'Файл придёт сразу в «Загрузки» — между городами и странами', nav: 1, a: 'go:files' })]);
+}
+const hsize = n => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' ГБ' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' МБ' : n >= 1024 ? Math.round(n / 1024) + ' КБ' : n + ' Б';
+function renderFiles(s, el) {
+  const f = s.files || {};
+  let st = '';
+  if (f.sending) st = `<div class="status"><b>Отправляется «${esc(f.sending)}»: ${f.total ? Math.floor(f.sent * 100 / f.total) : 0}%</b>${hsize(f.sent)} из ${hsize(f.total)}</div>`;
+  else if (f.ok) st = `<div class="status"><b>${esc(f.ok)} ✓</b></div>`;
+  if (f.error) st += `<div class="status"><div class="w">${esc(f.error)}</div></div>`;
+  const recv = (f.recv || []).slice().reverse();
+  const when = t => { const d = new Date(t); return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
+  let home = '';
+  if (f.home) { const ip = f.home.split(',')[0].split('/')[0]; home = sec('Домашняя сеть разработчика', []) + `<div class="note">В режиме «Ебаная Чукотка» открываются адреса домашней сети разработчика: ${esc(f.home)}. Например, роутер — в браузере по адресу http://${esc(ip.replace(/\.\d+$/, '.1'))}.</div>`; }
+  el.innerHTML = st + `<div class="note">Как LocalSend, только через сервер: файл можно отправить любому, у кого Privat Version, даже в другом городе. У получателя он сразу появится в папке «Загрузки». Размер — до 2 ГБ.</div>
+    <div class="btns"><button class="btn" data-a="filepick"${f.sending ? ' disabled' : ''}>Отправить файл…</button><button class="btn ghost" data-a="filesopen">Открыть «Загрузки»</button></div>` +
+    (recv.length ? sec('Получено', recv.map(r => row({ t: r.name, s: 'от ' + r.from + ' · ' + when(r.time) + ' · ' + hsize(r.size) }))) : '') + home;
+}
+function renderFilesTo(el) {
+  let list = '';
+  if (filePeers === null) list = '<div class="note">Получаю список с сервера…</div>';
+  else if (filePeersErr) list = `<div class="status"><div class="w">${esc(filePeersErr)}</div></div>`;
+  else if (!filePeers.length) list = '<div class="note">Пока никого нет: получатели появляются в списке, когда включают Privat Version.</div>';
+  else list = sec('Кому', filePeers.map(p => row({ t: p.name, s: [p.place, p.online ? 'на связи' : ''].filter(Boolean).join(' · '), nav: 1, a: 'sendto:' + p.id })));
+  el.innerHTML = `<div class="note">Файл: <b>${esc(pickedFile ? pickedFile.name : '')}</b> (${pickedFile ? hsize(pickedFile.size) : ''})</div>` + list;
+}
+async function filesPicked(file) {
+  if (!file) return;
+  pickedFile = file; filePeers = null; filePeersErr = '';
+  go('filesto');
+  try { const r = await api('files/peers'); if (r.error) filePeersErr = 'Не удалось получить список с сервера: ' + r.error; filePeers = r.peers || []; }
+  catch (e) { filePeersErr = e.message; filePeers = []; }
+  if (page === 'filesto') renderPage();
+}
+async function sendTo(id) {
+  const file = pickedFile; if (!file) return;
+  pickedFile = null; go('files');
+  try {
+    const r = await fetch('/api/files/send?to=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'X-Token': TOKEN }, body: file });
+    const j = await r.json().catch(() => ({ error: 'Нет связи с программой' }));
+    if (j.error) toast(j.error);
+  } catch (e) { toast(e.message); }
+  refresh();
+}
+function filesNotify(s) {
+  const f = s.files; if (!f) return;
+  if (fileSeq !== null && f.seq > fileSeq && (f.recv || []).length) { const r = f.recv[f.recv.length - 1]; toast('Получен файл от ' + r.from + ': ' + r.name); }
+  fileSeq = f.seq;
+}
+
 function lanSection(s) {
   const L = s.lan || {};
   const addrs = (L.addrs || []).join(', ');
@@ -755,7 +815,7 @@ async function runTest() {
   if ($('testOut')) { $('testOut').innerHTML = testHtml; $('test').disabled = false; $('test').textContent = 'Проверить'; }
 }
 
-function render(s) { S = s; renderHome(s); renderPage(); checkPrompts(s); }
+function render(s) { S = s; renderHome(s); renderPage(); checkPrompts(s); filesNotify(s); }
 
 let showIP6 = false, lastIPResp = null;
 $('ip').addEventListener('click', e => {
@@ -811,6 +871,7 @@ $('aboutClose').onclick = () => $('about').classList.add('hidden');
 $('about').onclick = e => { if (e.target.id === 'about') $('about').classList.add('hidden'); };
 document.onkeydown = e => { if (e.key === 'Escape') { if (!$('about').classList.contains('hidden')) $('about').classList.add('hidden'); else back(); } };
 
+$('filepick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; filesPicked(f); };
 refresh();
 const timer = setInterval(refresh, 1500);
 setInterval(loadIP, 120000);

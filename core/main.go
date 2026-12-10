@@ -97,7 +97,8 @@ type Settings struct {
 	CloseAction   string            `json:"close_action"`  // крестик окна: "" — спрашивать, tray — в трей, quit — выход
 	DetailLog     bool              `json:"detail_log"`    // подробный журнал: строка на каждое соединение
 	Theme         string            `json:"theme,omitempty"`
-	NewsSeen      string            `json:"news_seen,omitempty"`       // какое сообщение для своих уже показано           // тема: "" (ночная «Орбита») | light (дневная)
+	NewsSeen      string            `json:"news_seen,omitempty"`       // какое сообщение для своих уже показано
+	HomeNets      string            `json:"home_nets,omitempty"`       // домашняя сеть разработчика (Privat Version)
 	DevMode       bool              `json:"dev_mode,omitempty"`        // сборка разработчика: режим разработчика включён (по паролю)
 	DevDirect     bool              `json:"dev_direct,omitempty"`      // сборка разработчика: раздача включена
 	DevExit       bool              `json:"dev_exit,omitempty"`        // сборка разработчика: этот компьютер — выход в интернет для сервера
@@ -167,6 +168,7 @@ type App struct {
 	ads      *AdBlock
 	dev      *DevServer  // раздача интернета (только сборка разработчика)
 	sharing  atomic.Bool // идёт раздача
+	files    filesState  // передача файлов (Privat Version)
 	share    *Share      // передача мостов в локальной сети (на ПК; на Android — в приложении)
 	hideUI   func()      // Linux: закрыть окно WebKitGTK (программа остаётся в трее)
 	showUI   func()      // показать окно программы (нативное окно на Windows, браузер на Linux)
@@ -522,6 +524,16 @@ func routeSummary(s Settings) string {
 // upstreamLines — состояние WARP и Tor для интерфейса: обычные строки и предупреждения.
 func (a *App) upstreamLines() (lines, warns []string) {
 	needW, needT := a.needs()
+	// WARP раз за разом не отвечает (провайдер блокирует), а Tor уже работает — вместо тревожного
+	// «WARP подключается…» спокойно объясняем: запасной путь — Tor, WARP пробуем в фоне.
+	warpBlocked := false
+	if needW && needT {
+		if ws, we := a.warp.Status(); ws != "ready" && we != "" {
+			if ts, _, _ := a.tor.Status(); ts == "ready" {
+				needW, warpBlocked = false, true
+			}
+		}
+	}
 	if needW {
 		switch ws, we := a.warp.Status(); ws {
 		case "ready":
@@ -554,7 +566,11 @@ func (a *App) upstreamLines() (lines, warns []string) {
 		}
 		switch ts {
 		case "ready":
-			lines = append(lines, "Tor подключён")
+			if warpBlocked {
+				lines = append(lines, "Запасной путь — Tor (WARP заблокирован провайдером, пробую в фоне)")
+			} else {
+				lines = append(lines, "Tor подключён")
+			}
 		case "starting":
 			lines = append(lines, fmt.Sprintf("Tor подключается… %d%%", tp))
 			if a.tor.Stalled() {
@@ -675,6 +691,7 @@ func (a *App) state() map[string]any {
 		"update":      updateState(),
 		"edward":      a.routeState(),
 		"news":        a.pendingNewsLocked(),
+		"files":       a.filesStateMap(),
 	}
 }
 
@@ -993,6 +1010,30 @@ func (a *App) routes(mux *http.ServeMux, shutdown func()) {
 		a.setBridgesAsked()
 		writeJSON(w, 200, a.state())
 	}))
+	mux.HandleFunc("/api/files/peers", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		p, err := a.filesPeers()
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"error": shortErr(err)})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"peers": p})
+	}))
+	// Отправка файла из окна (Linux): тело запроса — сам файл.
+	mux.HandleFunc("/api/files/send", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		start, err := a.sendBegin(r.URL.Query().Get("name"), r.ContentLength)
+		if err == nil {
+			err = start(r.URL.Query().Get("to"), r.Body)
+		}
+		if err != nil {
+			writeJSON(w, 200, map[string]any{"error": shortErr(err)})
+			return
+		}
+		writeJSON(w, 200, map[string]any{})
+	}))
+	mux.HandleFunc("/api/files/open", a.guard(func(w http.ResponseWriter, r *http.Request) {
+		openLink(downloadsDir())
+		writeJSON(w, 200, map[string]any{})
+	}))
 	mux.HandleFunc("/api/news/seen", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		a.markNewsSeen()
 		writeJSON(w, 200, map[string]any{})
@@ -1066,6 +1107,8 @@ func main() {
 		shareAddr  = flag.String("share-listen", "", "раздача Wi-Fi (Android): принимать устройства домашней сети на этом адресе, например 0.0.0.0:8282")
 		plain      = flag.Bool("plain", false, "без обхода блокировок: просто прокси (раздача без шифрования)")
 		version    = flag.Bool("version", false, "версия")
+		inboxFlag  = flag.String("inbox", "", "папка для входящих файлов (Android: дальше их переносит приложение)")
+		homeFlag   = flag.String("home-nets", "", "домашняя сеть разработчика, известная приложению (Android)")
 		minimized  = flag.Bool("minimized", false, "запуститься свёрнутым в трей")
 	)
 	flag.Parse()
@@ -1197,6 +1240,15 @@ func main() {
 		}
 		a.eng.Direct = dl
 	}
+	if *inboxFlag != "" { // Android: входящие файлы — в папку ядра, дальше их переносит приложение
+		a.files.inboxDir = *inboxFlag
+	}
+	if p := parseNets(*homeFlag); len(p) > 0 {
+		a.eng.SetHomeNets(p)
+		sysProxyHome.Store(&p)
+	}
+	go a.filesLoop()
+	go a.homeLoop()
 	a.ads = NewAdBlock(a.dir, a.logf)
 	a.ads.Enabled = func() bool { return a.settings().AdBlock }
 	a.ads.Fetch = httpFetch(a.eng.dialTLSBypass)

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,15 @@ import (
 
 // Engine — локальный прокси с обходом DPI.
 type Engine struct {
+	// NoLocal — раздача «Ебаная Чукотка» и компьютер-выход: к локальной сети и самому компьютеру
+	// (127.0.0.1, 192.168.x.x, 10.x.x.x, …) пользователей не пускать — только в интернет.
+	NoLocal bool
+	// ExitLAN — компьютер-выход: по команде сервера (SOCKS 0x81) открывает адреса своей домашней
+	// сети для пользователей Privat Version (сам компьютер и порты программы — нет, см. LANDeny).
+	ExitLAN  bool
+	LANDeny  func(ip net.IP, port int) bool
+	homeNets atomic.Pointer[[]netip.Prefix] // домашняя сеть разработчика (через «Ебаную Чукотку»)
+
 	Resolver  *Resolver
 	Mode      atomic.Value // "auto" или конкретный метод обхода DPI
 	Route     atomic.Value // RouteAuto | RouteDPI | RouteTor
@@ -272,6 +282,12 @@ func (e *Engine) viaFirst(host string) (Upstream, error) {
 		}
 		return nil, errors.New("сайты .onion открываются только через Tor — включите Tor в настройках")
 	}
+	// Privat Version: домашняя сеть разработчика — через сервер (дальше — его компьютер-выход).
+	if e.route() == RouteMoscow && e.inHome(host) {
+		if l := e.devLink(); l != nil {
+			return l, nil
+		}
+	}
 	if isLocalAddr(host) {
 		return nil, nil
 	}
@@ -324,6 +340,14 @@ func (e *Engine) viaFirst(host string) (Upstream, error) {
 
 var cgnat = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
 var benchmark = &net.IPNet{IP: net.IPv4(198, 18, 0, 0), Mask: net.CIDRMask(15, 32)}
+
+var errLocal = errors.New("локальная сеть этого компьютера закрыта для пользователей раздачи")
+
+// isLocalIP — адрес локальной сети или самого компьютера.
+func isLocalIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() ||
+		ip.IsMulticast() || ip.IsInterfaceLocalMulticast() || cgnat.Contains(ip) || benchmark.Contains(ip)
+}
 
 // isLocalAddr — локальные и служебные адреса: в Tor/WARP их отправлять бессмысленно.
 func isLocalAddr(host string) bool {
@@ -505,8 +529,22 @@ func (e *Engine) handle(c net.Conn) {
 // connect устанавливает первое соединение: напрямую или через запасной путь.
 // via — имя пути (StratTor/StratWarp) или "" для прямого соединения.
 func (e *Engine) connect(host string, port int) (net.Conn, string, error) {
+	if host == filesHost || host == homeHost {
+		// Privat Version: почтовый ящик файлов на сервере (приложение Android шлёт сюда запросы
+		// через этот прокси) — всегда через сервер, в каком бы режиме ни была программа.
+		if e.Direct == nil || e.Share != nil {
+			return nil, "", errors.New("передача файлов есть только в Privat Version")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		c, err := e.Direct.socks(ctx, host, port, false)
+		return c, StratDev, err
+	}
 	if e.Ads.Blocked(host) {
 		return nil, "", errAdBlocked
+	}
+	if e.NoLocal && isLocalAddr(host) {
+		return nil, "", errLocal
 	}
 	u, err := e.viaFirst(host)
 	if err != nil {
@@ -615,6 +653,7 @@ func readSocksAddr(br io.Reader, atyp byte) (string, int, error) {
 }
 
 func (e *Engine) handleSOCKS(c net.Conn, br *bufio.Reader) {
+	var cl *ShareClient // раздача: кто вошёл
 	hdr := make([]byte, 2)
 	if _, err := io.ReadFull(br, hdr); err != nil {
 		return
@@ -645,7 +684,6 @@ func (e *Engine) handleSOCKS(c net.Conn, br *bufio.Reader) {
 		}
 		user, ok1 := readField()
 		pass, ok2 := readField()
-		var cl *ShareClient
 		if ok1 && ok2 && e.Share.Check != nil {
 			cl = e.Share.Check(user, pass)
 		}
@@ -694,8 +732,14 @@ func (e *Engine) handleSOCKS(c net.Conn, br *bufio.Reader) {
 			_, _ = c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
 			return
 		}
+		if e.Share != nil && cl != nil && cl.ID != "" && e.shareSpecial(c, br, cl, host, port) {
+			return
+		}
 	case 3: // UDP ASSOCIATE — голосовые звонки, игры, DNS и т. п.
 		e.socksUDP(c, br)
+		return
+	case 0x81: // компьютер-выход: домашняя сеть — по просьбе сервера (только пользователям Privat Version)
+		e.exitLANRequest(c, br, host, port)
 		return
 	default:
 		_, _ = c.Write([]byte{5, 7, 0, 1, 0, 0, 0, 0, 0, 0})
@@ -714,7 +758,7 @@ func (e *Engine) handleSOCKS(c net.Conn, br *bufio.Reader) {
 	noteConnect(c, host, port, via, err)
 	if err != nil {
 		code := byte(5) // connection refused
-		if errors.Is(err, errAdBlocked) {
+		if errors.Is(err, errAdBlocked) || errors.Is(err, errLocal) {
 			code = 2 // запрещено правилами
 		} else if errors.Is(err, errConnect) {
 			code = 4 // host unreachable
@@ -809,6 +853,18 @@ func (e *Engine) dial(ctx context.Context, host string, port int) (net.Conn, err
 	ips, err := e.Resolver.Lookup(ctx, host)
 	if err != nil {
 		return nil, err
+	}
+	if e.NoLocal { // имя сайта может указывать на локальный адрес — тоже не пускаем
+		pub := ips[:0:0]
+		for _, ip := range ips {
+			if !isLocalIP(ip) {
+				pub = append(pub, ip)
+			}
+		}
+		if len(pub) == 0 {
+			return nil, errLocal
+		}
+		ips = pub
 	}
 	if len(ips) > 2 {
 		ips = ips[:2]

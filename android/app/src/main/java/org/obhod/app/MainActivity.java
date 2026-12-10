@@ -91,6 +91,11 @@ public class MainActivity extends BaseActivity {
                 showIp();
             }
         });
+        if (Prefs.edward()) {
+            android.view.View fb = findViewById(R.id.filesBtn);
+            fb.setVisibility(android.view.View.VISIBLE);
+            fb.setOnClickListener(v -> startActivity(new Intent(this, FilesActivity.class)));
+        }
         recvBtn = findViewById(R.id.recvBtn);
         recvBtn.setOnClickListener(v -> {
             if (ObhodVpnService.recvActive()) {

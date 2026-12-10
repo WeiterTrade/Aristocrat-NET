@@ -200,6 +200,9 @@ func (e *Engine) socksUDP(c net.Conn, br *bufio.Reader) {
 			if dst == nil {
 				continue
 			}
+			if e.NoLocal && isLocalIP(ip) { // раздача: в локальную сеть — нельзя
+				continue
+			}
 			touch()
 			_, _ = dst.WriteTo(buf[hl:n], &net.UDPAddr{IP: ip, Port: port})
 		}

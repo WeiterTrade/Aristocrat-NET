@@ -29,6 +29,7 @@ func (d *DevServer) HappLink() (string, error)         { return "", errNoDev }
 func (d *DevServer) HappSubURL() (string, error)       { return "", errNoDev }
 func (d *DevServer) ACMEStatus() string                { return "" }
 func (d *DevServer) NewHappKey()                       {}
+func (d *DevServer) localBox() fileBox                 { return nil }
 
 func CloudDirs() []string { return nil }
 

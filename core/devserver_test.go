@@ -532,3 +532,32 @@ func TestDirectShareTrojanHapp(t *testing.T) {
 		t.Fatalf("ссылка с настоящим сертификатом: %s", l)
 	}
 }
+
+func init() { shareAllowLocal = true } // тестовые «сайты» — на 127.0.0.1
+
+// Пользователи раздачи и компьютера-выхода не попадают в локальную сеть и на сам компьютер:
+// ни по адресу (127.0.0.1, 192.168.x.x), ни по имени, которое указывает на такой адрес.
+func TestShareNoLocalNetwork(t *testing.T) {
+	shareAllowLocal = false
+	defer func() { shareAllowLocal = true }()
+	dir := t.TempDir()
+	a := &App{dir: dir}
+	a.s = defaultSettings()
+	a.res = NewResolver("cloudflare", t.Logf)
+	a.res.Override = map[string][]net.IP{"nas.example": {net.ParseIP("192.168.0.1")}}
+	a.eng = NewEngine(a.res, t.Logf)
+	a.ads = NewAdBlock(dir, nil)
+	a.jr = newJournal(dir)
+	d := newDevServer(a)
+	eng := d.shareEngine(nil)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "LOCAL") }))
+	defer site.Close()
+	_, sp, _ := net.SplitHostPort(strings.TrimPrefix(site.URL, "http://"))
+	port, _ := strconv.Atoi(sp)
+	for _, h := range []string{"127.0.0.1", "localhost", "192.168.0.1", "10.0.0.5", "nas.example"} {
+		if c, _, err := eng.connect(h, port); err == nil {
+			c.Close()
+			t.Errorf("пустил в локальную сеть: %s", h)
+		}
+	}
+}

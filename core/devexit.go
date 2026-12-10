@@ -80,6 +80,9 @@ type exitPool struct {
 	conns []*exitConn
 	seen  time.Time
 	from  string // IP компьютера-выхода
+
+	home   string // его домашние подсети («192.168.8.0/24»)
+	homeAt time.Time
 }
 
 func (d *DevServer) holdExit(c net.Conn, br *bufio.Reader) {
@@ -140,10 +143,24 @@ func (d *DevServer) exitRecent() bool {
 
 // dialExit открывает сайт через компьютер-выход.
 func (d *DevServer) dialExit(host string, port int) (net.Conn, error) {
+	return d.exitCmd(1, host, port)
+}
+
+// dialExitLAN — устройство домашней сети компьютера-выхода (для пользователей Privat Version).
+func (d *DevServer) dialExitLAN(host string, port int) (net.Conn, error) {
+	c, err := d.exitCmd(0x81, host, port)
+	if errors.Is(err, errNoExit) {
+		return nil, errNoHome
+	}
+	return c, err
+}
+
+// exitCmd — запрос к компьютеру-выходу: 1 — сайт, 0x81 — домашняя сеть.
+func (d *DevServer) exitCmd(cmd byte, host string, port int) (net.Conn, error) {
 	if !d.exitRecent() || len(host) > 255 {
 		return nil, errNoExit
 	}
-	msg := []byte{5, 1, 0, 5, 1, 0}
+	msg := []byte{5, 1, 0, 5, cmd, 0}
 	if ip := net.ParseIP(host); ip != nil && ip.To4() != nil {
 		msg = append(append(msg, 1), ip.To4()...)
 	} else if ip != nil {
@@ -213,13 +230,44 @@ func exitRequest(c net.Conn, msg []byte) (net.Conn, error, bool) {
 	return c, nil, false
 }
 
+// homeNets — домашние подсети компьютера-выхода (запрос раз в 5 минут).
+func (d *DevServer) homeNets() string {
+	p := &d.exits
+	p.mu.Lock()
+	fresh := time.Since(p.homeAt) < 5*time.Minute
+	home := p.home
+	p.mu.Unlock()
+	if !d.exitRecent() {
+		return ""
+	}
+	if fresh {
+		return home
+	}
+	if c, err := d.exitCmd(0x81, homeHost, 1); err == nil {
+		_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+		b, _ := io.ReadAll(io.LimitReader(c, 512))
+		c.Close()
+		home = formatNets(parseNets(string(b)))
+	} else if !errors.Is(err, errNoExit) {
+		home = "" // старая версия на компьютере-выходе — домашней сети нет
+	}
+	p.mu.Lock()
+	p.home, p.homeAt = home, time.Now()
+	p.mu.Unlock()
+	return home
+}
+
 // exitServerStatus — для строки состояния раздачи.
 func (d *DevServer) exitServerStatus() string {
 	p := &d.exits
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if time.Since(p.seen) < exitRecent {
-		return fmt.Sprintf("выход через компьютер %s (готово соединений: %d)", p.from, len(p.conns))
+		home := ""
+		if p.home != "" {
+			home = ", домашняя сеть " + p.home
+		}
+		return fmt.Sprintf("выход через компьютер %s (готово соединений: %d%s)", p.from, len(p.conns), home)
 	}
 	return "выход с IP этого сервера"
 }
@@ -287,6 +335,8 @@ func (d *DevServer) StartExit() error {
 	// напрямую с IP этого компьютера, WARP и Tor — только для заблокированных.
 	ag.eng.Route.Store(RouteAuto)
 	ag.eng.JournalAs = "выход · "
+	ag.eng.ExitLAN = true // домашняя сеть — пользователям Privat Version (по просьбе сервера)
+	ag.eng.LANDeny = d.a.ownPortDeny
 	d.mu.Lock()
 	d.agent = ag
 	d.mu.Unlock()

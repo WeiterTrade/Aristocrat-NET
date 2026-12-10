@@ -99,6 +99,7 @@ type DevServer struct {
 	directErr  string
 	happ       string    // ключ для Happ (протокол Trojan)
 	acme       acmeState // настоящий сертификат Let's Encrypt (для Happ)
+	box        fileBoxStore
 }
 
 func newDevServer(a *App) *DevServer {
@@ -118,6 +119,9 @@ func (d *DevServer) path(p ...string) string {
 	return filepath.Join(append([]string{d.a.dir}, p...)...)
 }
 
+// shareAllowLocal — только для тестов (их «сайты» работают на 127.0.0.1).
+var shareAllowLocal = false
+
 // shareEngine — прокси раздачи с тем же обходом, что на этом компьютере («Авто»: обход DPI,
 // при блокировке — WARP или Tor; правила для российских сайтов, реклама), вход — по логину.
 func (d *DevServer) shareEngine(auth *ShareAuth) *Engine {
@@ -133,6 +137,7 @@ func (d *DevServer) shareEngine(auth *ShareAuth) *Engine {
 	eng.Ads = a.ads
 	eng.BlockQUIC = true
 	eng.Share = auth
+	eng.NoLocal = !shareAllowLocal // пользователям — только интернет, не локальная сеть и не сам компьютер
 	eng.Journal, eng.JournalOn, eng.JournalAs = a.jr.add, &a.detailOn, "сервер · "
 	return eng
 }
@@ -154,12 +159,14 @@ func (d *DevServer) check(user, pass string) *ShareClient {
 	c := d.clients[user]
 	isNew := c == nil
 	if isNew {
-		c = &devClient{ID: user, First: now, stats: &ShareClient{}}
+		// Приложение Privat Version: файлы и домашняя сеть разработчика.
+		c = &devClient{ID: user, First: now, stats: &ShareClient{ID: user, LAN: true}}
 		d.clients[user] = c
 	}
 	gap := now.Sub(c.Last)
 	c.Name, c.IP, c.Country, c.City, c.Version, c.Last = f[1], f[2], f[3], f[4], f[5], now
 	d.mu.Unlock()
+	d.boxSeen(user, f[1], f[4], f[3])
 	if isNew || gap > 15*time.Minute {
 		d.addJournal(fmt.Sprintf("%s подключился: %s", now.Format("02.01 15:04"), describeClient(c)))
 	}
@@ -581,7 +588,8 @@ func (d *DevServer) Start() error {
 			return nil
 		}
 		return d.check(user[32:], pass)
-	}, OnExit: d.holdExit, Exit: d.dialExit, Trojan: d.checkHapp, Sub: d.happSub})
+	}, OnExit: d.holdExit, Exit: d.dialExit, Trojan: d.checkHapp, Sub: d.happSub,
+		ExitLAN: d.dialExitLAN, Home: d.homeNets, Files: d.serveFiles})
 	a := d.a
 	a.sharing.Store(true)
 	go a.startUpstreams(false)

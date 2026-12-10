@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Privat Version: полученные файлы — в общую папку «Загрузки» (на Android 10+ разрешение не нужно) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- Автообновление: установка скачанной новой версии (Android спросит подтверждение) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 12+: обновление самого себя без вопроса (если прошлую версию тоже ставило приложение) -->
@@ -36,6 +38,7 @@
         android:banner="@drawable/banner"
         android:label="@string/app_name"
         android:theme="@style/AppTheme"
+        android:networkSecurityConfig="@xml/network_security_config"
 >
 
         <activity
@@ -80,6 +83,27 @@
             android:exported="false"
             android:label="@string/share_title"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- Privat Version: передача файлов -->
+        <activity
+            android:name=".FilesActivity"
+            android:exported="false"
+            android:label="Передача файлов"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <!-- «Поделиться → Aristocrat NET» из других приложений (только в Privat Version) -->
+        <activity-alias
+            android:name=".FilesShare"
+            android:targetActivity=".FilesActivity"
+            android:enabled="@bool/files_share"
+            android:exported="true"
+            android:label="Aristocrat NET">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Невидимый экран: разрешение на VPN и запуск режима из шторки -->
         <activity

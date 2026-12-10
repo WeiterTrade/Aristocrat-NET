@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Передача файлов (Privat Version): запросы к почтовому ящику на сервере идут через ядро
+     (прокси 127.0.0.1:8881) по адресу http://files.aristonet — дальше ядро шифрует их само (TLS до сервера). -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">files.aristonet</domain>
+    </domain-config>
+</network-security-config>

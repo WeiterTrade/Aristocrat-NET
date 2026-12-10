@@ -25,6 +25,8 @@ android {
         versionCode appVersionCode
         versionName appVersion
         buildConfigField 'String', 'EDITION', "\"${edition}\""
+        // «Поделиться → Aristocrat NET» (передача файлов) — только в Privat Version
+        resValue 'bool', 'files_share', edition == 'edward' ? 'true' : 'false'
         // Ключ чтения приватного репозитория обновлений — только в Edward Version (секрет EDWARD_READ_TOKEN).
         buildConfigField 'String', 'UPDATE_TOKEN', "\"${edition == 'edward' ? (System.getenv('EDWARD_READ_TOKEN') ?: '') : ''}\""
         // Архитектуры задаются в splits ниже (abiFilters здесь вызвал бы конфликт).

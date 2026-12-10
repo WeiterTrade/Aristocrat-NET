@@ -145,6 +145,8 @@ func viaName(via string) string {
 		return "раздача"
 	case "exit":
 		return "компьютер-выход"
+	case "lan":
+		return "домашняя сеть"
 	}
 	if n := StratNames[via]; n != "" {
 		return "напрямую, обход DPI: " + n
