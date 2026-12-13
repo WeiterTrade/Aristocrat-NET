@@ -454,6 +454,13 @@ func (e *Engine) handle(c net.Conn) {
 			return
 		}
 	}
+	if e.Share != nil && e.Share.Web != nil && b[0] == 'G' {
+		// Ссылки «Поделиться» Хранилища: GET /s/… (страница) и GET /d/… (файл).
+		if p, err := br.Peek(7); err == nil && (string(p) == "GET /s/" || string(p) == "GET /d/") {
+			e.serveWeb(c, br)
+			return
+		}
+	}
 	if e.Share != nil && e.Share.Sub != nil && b[0] == 'G' {
 		e.serveSub(c, br)
 		return
@@ -1193,3 +1200,44 @@ func (e *Engine) TestHost(host string, insecure bool) ([]TestResult, error) {
 	wg.Wait()
 	return res, nil
 }
+
+// serveWeb — обычный HTTP-сервер (с keep-alive и перемоткой видео) поверх уже принятого соединения раздачи.
+func (e *Engine) serveWeb(c net.Conn, br *bufio.Reader) {
+	_ = c.SetDeadline(time.Time{}) // видео может идти долго
+	ln := &oneConnListener{c: &peekedConn{Conn: c, r: br}, done: make(chan struct{})}
+	srv := &http.Server{Handler: e.Share.Web, ReadHeaderTimeout: 20 * time.Second, IdleTimeout: 90 * time.Second,
+		ConnState: func(_ net.Conn, st http.ConnState) {
+			if st == http.StateClosed || st == http.StateHijacked {
+				ln.closeOnce.Do(func() { close(ln.done) })
+			}
+		}}
+	_ = srv.Serve(ln)
+}
+
+// peekedConn — соединение, у которого начало уже прочитано в bufio.Reader.
+type peekedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (p *peekedConn) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+// oneConnListener отдаёт http.Server одно соединение и ждёт, пока оно закроется.
+type oneConnListener struct {
+	c         net.Conn
+	once      sync.Once
+	closeOnce sync.Once
+	done      chan struct{}
+}
+
+func (l *oneConnListener) Accept() (net.Conn, error) {
+	var c net.Conn
+	l.once.Do(func() { c = l.c })
+	if c != nil {
+		return c, nil
+	}
+	<-l.done
+	return nil, net.ErrClosed
+}
+func (l *oneConnListener) Close() error   { return nil }
+func (l *oneConnListener) Addr() net.Addr { return l.c.LocalAddr() }

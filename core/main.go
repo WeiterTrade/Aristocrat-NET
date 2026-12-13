@@ -946,7 +946,8 @@ func (a *App) routes(mux *http.ServeMux, shutdown func()) {
 			return
 		}
 		sub, _ := a.dev.HappSubURL()
-		writeJSON(w, 200, map[string]string{"link": link, "sub": sub})
+		storage, _ := a.dev.StorageURL()
+		writeJSON(w, 200, map[string]string{"link": link, "sub": sub, "storage": storage})
 	}))
 	mux.HandleFunc("/api/dev/key/import", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

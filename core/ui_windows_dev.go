@@ -170,6 +170,24 @@ func (u *nativeUI) devPage(id string) *sPage {
 				{label: "Копировать подписку", primary: true, act: func() { u.devHapp(false, true) }},
 				{label: "Ссылка на сервер", act: func() { u.devHapp(false, false) }},
 			}},
+			section("Ссылки «Хранилища»"),
+			{kind: kText, title: "Ссылки «Поделиться» из приложения Хранилище (облако в Internet Archive) открываются через этот " +
+				"сервер — у тех, у кого archive.org заблокирован. Скопируйте адрес и вставьте его в Хранилище: " +
+				"«Настройки → Ссылки «Поделиться»». Работает, пока включена раздача; отдельных программ не нужно."},
+			{kind: kButtons, btns: []*sBtn{
+				{label: "Копировать адрес для Хранилища", primary: true, act: func() {
+					go func() {
+						link, err := u.a.dev.StorageURL()
+						u.mw.Synchronize(func() {
+							if err != nil {
+								walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconInformation)
+							} else if walk.Clipboard().SetText(link) == nil {
+								u.showToast("Адрес скопирован — вставьте его в Хранилище")
+							}
+						})
+					}()
+				}},
+			}},
 			{kind: kButtons, btns: []*sBtn{
 				{label: "Новая ссылка", act: func() {
 					if walk.MsgBox(u.mw, appTitle, "Сделать новую ссылку для Happ? Старые подписка и ссылка сразу перестанут работать у всех, кто их добавил.",

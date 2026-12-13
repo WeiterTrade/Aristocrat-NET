@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"net"
+	"net/http"
 	"sync/atomic"
 )
 
@@ -36,6 +37,8 @@ type ShareAuth struct {
 	Home func() string
 	// Files — почтовый ящик файлов (HTTP поверх этого соединения) для пользователя cl.
 	Files func(c net.Conn, br *bufio.Reader, cl *ShareClient)
+	// Web — страницы и файлы «Хранилища» для ссылок «Поделиться» (GET /s/…, /d/…); nil — нет.
+	Web http.Handler
 }
 
 // countConn считает байты соединения пользователя раздачи.

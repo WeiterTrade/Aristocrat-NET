@@ -589,7 +589,7 @@ func (d *DevServer) Start() error {
 		}
 		return d.check(user[32:], pass)
 	}, OnExit: d.holdExit, Exit: d.dialExit, Trojan: d.checkHapp, Sub: d.happSub,
-		ExitLAN: d.dialExitLAN, Home: d.homeNets, Files: d.serveFiles})
+		ExitLAN: d.dialExitLAN, Home: d.homeNets, Files: d.serveFiles, Web: d.storageWeb()})
 	a := d.a
 	a.sharing.Store(true)
 	go a.startUpstreams(false)
