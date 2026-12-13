@@ -1215,7 +1215,7 @@ func (e *Engine) serveWeb(c net.Conn, br *bufio.Reader) {
 }
 
 func storWebPrefix(p string) bool {
-	for _, pre := range []string{"GET /s/", "GET /d/", "GET /t/", "GET /i/", "HEAD /t/", "POST /i/"} {
+	for _, pre := range []string{"GET /s/", "GET /d/", "GET /t/", "GET /i/", "HEAD /t/", "POST /i/", "GET /tgw"} {
 		if strings.HasPrefix(p, pre) {
 			return true
 		}

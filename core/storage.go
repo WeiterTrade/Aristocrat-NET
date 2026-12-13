@@ -42,6 +42,8 @@ func (d *DevServer) storageWeb() http.Handler {
 			storPage(w, r, cl, parts[1], strings.Join(parts[2:], "/"), storAppURL)
 		case len(parts) >= 2 && parts[0] == "t":
 			d.storTG().serveT(w, r, parts)
+		case len(parts) >= 2 && parts[0] == "tgw":
+			d.storTG().serveTGW(w, r, parts)
 		case len(parts) >= 2 && parts[0] == "i":
 			d.storTG().serveI(w, r, parts)
 		default:

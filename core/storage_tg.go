@@ -1172,3 +1172,89 @@ func (s *storTG) serveI(w http.ResponseWriter, r *http.Request, parts []string) 
 		`<p class="small">Нет Хранилища? <a href="` + e(storAppURL) + `">Скачайте его</a> (Windows, Linux, Android), войдите через Telegram и снова откройте эту ссылку.</p></div>`
 	storHTML(w, 200, "Приглашение в папку «"+inv.Folder+"»", body)
 }
+
+// ---------- Проход к Telegram для Хранилища (для тех, у кого Telegram режут) ----------
+//
+// GET /tgw/<ip>/<порт> → «101» и дальше сырой поток до сервера Telegram. Сервер дозванивается
+// тем же путём, что и бот (компьютер-выход, WARP, Tor). Пускает только к адресам Telegram —
+// это не открытый прокси. Переписка зашифрована MTProto: сервер её не видит.
+
+var storTGNets = func() []*net.IPNet {
+	var out []*net.IPNet
+	for _, c := range []string{"149.154.160.0/20", "91.108.4.0/22", "91.108.8.0/22", "91.108.12.0/22", "91.108.16.0/22",
+		"91.108.20.0/22", "91.108.56.0/22", "95.161.64.0/20", "185.76.151.0/24", "2001:b28:f23d::/48", "2001:b28:f23f::/48",
+		"2001:67c:4e8::/48", "2001:b28:f23c::/48", "2a0a:f280::/32"} {
+		if _, n, err := net.ParseCIDR(c); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}()
+
+func storIsTelegram(ip net.IP) bool {
+	for _, n := range storTGNets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *storTG) serveTGW(w http.ResponseWriter, r *http.Request, parts []string) {
+	if len(parts) != 3 {
+		http.NotFound(w, r)
+		return
+	}
+	ip := net.ParseIP(parts[1])
+	port, _ := strconv.Atoi(parts[2])
+	if ip == nil || !storIsTelegram(ip) || (port != 443 && port != 80 && port != 5222) {
+		http.Error(w, "только Telegram", 403)
+		return
+	}
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
+	routes := s.routes()
+	s.mu.Lock()
+	good := s.goodRoute
+	s.mu.Unlock()
+	sort.SliceStable(routes, func(i, j int) bool { return routes[i].name == good && routes[j].name != good })
+	var up net.Conn
+	var err error
+	for _, rt := range routes {
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		up, err = rt.dial(ctx, "tcp", addr)
+		cancel()
+		if err == nil {
+			break
+		}
+	}
+	if up == nil {
+		http.Error(w, "Telegram недоступен с сервера", 502)
+		return
+	}
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		up.Close()
+		http.Error(w, "нет", 500)
+		return
+	}
+	c, brw, err := hj.Hijack()
+	if err != nil {
+		up.Close()
+		return
+	}
+	c.SetDeadline(time.Time{}) // поток живёт долго (загрузка больших файлов)
+	brw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: hranilishche-tg\r\nConnection: Upgrade\r\n\r\n")
+	brw.Flush()
+	go func() {
+		// то, что клиент успел прислать вместе с запросом
+		if n := brw.Reader.Buffered(); n > 0 {
+			b, _ := brw.Reader.Peek(n)
+			up.Write(b)
+			brw.Reader.Discard(n)
+		}
+		io.Copy(up, c)
+		up.Close()
+	}()
+	io.Copy(c, up)
+	c.Close()
+}
