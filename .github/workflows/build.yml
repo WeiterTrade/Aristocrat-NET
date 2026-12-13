@@ -125,10 +125,13 @@ jobs:
           DEV_DIRECT: ${{ secrets.DEV_DIRECT }}
           DEV_PASSWORD: ${{ secrets.DEV_PASSWORD }}
           EDWARD_READ_TOKEN: ${{ secrets.EDWARD_READ_TOKEN }}
+          HR_BOT_TOKEN: ${{ secrets.HR_BOT_TOKEN }}
         run: |
           echo "DEVDIRECT=$(bash scripts/dev-direct.sh)" >> "$GITHUB_ENV"
           echo "DEVHASH=$(cd core && go run ./tools/devhash)" >> "$GITHUB_ENV"
           echo "UPDTOKEN=$EDWARD_READ_TOKEN" >> "$GITHUB_ENV"
+          echo "HRBOT=$HR_BOT_TOKEN" >> "$GITHUB_ENV"
+          [ -n "$HR_BOT_TOKEN" ] || echo "::warning::Секрет HR_BOT_TOKEN не задан — бота Хранилища придётся вставить в окне сервера вручную"
           [ -n "$DEV_PASSWORD" ] || echo "::warning::Секрет DEV_PASSWORD не задан — в сборке разработчика режим не откроется"
           [ -n "$EDWARD_READ_TOKEN" ] || echo "::warning::Секрет EDWARD_READ_TOKEN не задан — Edward Version и сборка разработчика не будут обновляться сами"
       - name: Сборка Obhod.exe (x86, работает на Windows 7–11 x86/x64)
@@ -142,7 +145,7 @@ jobs:
             -ldflags "-s -w -H=windowsgui -X main.appVersion=$V -X main.edition=edward -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/win/ObhodEdward.exe .
           # Сборка разработчика: раздача интернета, пароль — только хэш из секрета DEV_PASSWORD.
           CGO_ENABLED=0 GOOS=windows GOARCH=386 go build -tags dev -trimpath \
-            -ldflags "-s -w -H=windowsgui -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/win/ObhodDev.exe .
+            -ldflags "-s -w -H=windowsgui -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN -X main.storBotDefault=$HRBOT" -o ../build/win/ObhodDev.exe .
       - name: Tor для Windows 7/8 (ветка 13.5)
         run: bash scripts/fetch-tor.sh windows-i686 build/win/tor-legacy "$TOR_LEGACY"
       - name: Tor для Windows 10/11 (актуальный)
@@ -285,10 +288,13 @@ jobs:
           DEV_DIRECT: ${{ secrets.DEV_DIRECT }}
           DEV_PASSWORD: ${{ secrets.DEV_PASSWORD }}
           EDWARD_READ_TOKEN: ${{ secrets.EDWARD_READ_TOKEN }}
+          HR_BOT_TOKEN: ${{ secrets.HR_BOT_TOKEN }}
         run: |
           echo "DEVDIRECT=$(bash scripts/dev-direct.sh)" >> "$GITHUB_ENV"
           echo "DEVHASH=$(cd core && go run ./tools/devhash)" >> "$GITHUB_ENV"
           echo "UPDTOKEN=$EDWARD_READ_TOKEN" >> "$GITHUB_ENV"
+          echo "HRBOT=$HR_BOT_TOKEN" >> "$GITHUB_ENV"
+          [ -n "$HR_BOT_TOKEN" ] || echo "::warning::Секрет HR_BOT_TOKEN не задан — бота Хранилища придётся вставить в окне сервера вручную"
       - name: Сборка obhod (linux/amd64, нативное окно + трей)
         working-directory: core
         run: |
@@ -297,7 +303,7 @@ jobs:
           CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags gui -trimpath \
             -ldflags "-s -w -X main.appVersion=$V -X main.edition=edward -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/obhod-edward .
           CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -tags "gui dev" -trimpath \
-            -ldflags "-s -w -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN" -o ../build/obhod-dev .
+            -ldflags "-s -w -X main.appVersion=$V -X main.devPassHash=$DEVHASH -X main.devDirectCode=$DEVDIRECT -X main.updateToken=$UPDTOKEN -X main.storBotDefault=$HRBOT" -o ../build/obhod-dev .
       - name: Tor для Linux
         run: bash scripts/fetch-tor.sh linux-x86_64 build/linux/tor
       - name: nfpm

@@ -41,3 +41,10 @@ func (a *App) devSetExit(bool) error    { return errNoDev }
 func (a *App) devInit()                 {}
 func (a *App) devStop()                 {}
 func (a *App) devState() map[string]any { return map[string]any{"build": false} }
+
+// Бот «Хранилища» есть только в сборке разработчика.
+type storTG struct{}
+
+func (d *DevServer) storTG() *storTG    { return &storTG{} }
+func (s *storTG) Status() string        { return "только в сборке разработчика" }
+func (s *storTG) SetToken(string) error { return errNoDev }

@@ -111,6 +111,10 @@ type storTG struct {
 	cache   *storCache
 }
 
+// storBotDefault — токен бота, вшитый при сборке (секрет GitHub HR_BOT_TOKEN, только сборка разработчика).
+// Токен, вставленный в окне сервера, важнее.
+var storBotDefault = ""
+
 var (
 	storTGOnce sync.Once
 	storTGInst *storTG
@@ -131,13 +135,18 @@ func newStorTG(dir string) *storTG {
 	if b, err := os.ReadFile(filepath.Join(dir, "bot-token.txt")); err == nil {
 		s.token = strings.TrimSpace(string(b))
 	}
+	if s.token == "" && storTokenRe.MatchString(storBotDefault) {
+		s.token = storBotDefault
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, "shares.json")); err == nil {
 		json.Unmarshal(b, &s.shares)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "invites.json")); err == nil {
 		json.Unmarshal(b, &s.invites)
 	}
-	if s.token == "" {
+	if s.token != "" {
+		s.status = "подключаю бота…"
+	} else {
 		s.status = "бот не настроен — вставьте токен от @BotFather"
 	}
 	return s
