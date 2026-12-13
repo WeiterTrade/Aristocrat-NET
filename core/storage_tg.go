@@ -25,9 +25,12 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/gotd/td/telegram/dcs"
 	"html"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,6 +47,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
@@ -62,6 +66,8 @@ type storPart struct {
 	Ref   []byte `json:"ref"`
 	Photo bool   `json:"photo,omitempty"`
 	Thumb string `json:"thumb,omitempty"`
+	Path  string `json:"path,omitempty"` // путь файла внутри папки (ссылка на папку)
+	KEnc  string `json:"kenc,omitempty"` // ключ файла, зашифрованный ключом ссылки
 }
 
 type storShare struct {
@@ -73,6 +79,38 @@ type storShare struct {
 }
 
 func (s *storShare) ready() bool { return s.N > 0 && len(s.Parts) == s.N }
+
+// folder — ссылка на папку (несколько файлов).
+func (s *storShare) folder() bool {
+	for _, p := range s.Parts {
+		if strings.Contains(p.Path, "/") {
+			return true
+		}
+	}
+	return false
+}
+
+type storFileView struct {
+	Path  string
+	Parts []*storPart
+	Size  int64
+	KEnc  string
+}
+
+// files — файлы ссылки по порядку (части одного файла идут подряд).
+func (s *storShare) files() []storFileView {
+	var out []storFileView
+	for i := range s.Parts {
+		p := &s.Parts[i]
+		if n := len(out); n > 0 && out[n-1].Path == p.Path {
+			out[n-1].Parts = append(out[n-1].Parts, p)
+			out[n-1].Size += p.Size
+			continue
+		}
+		out = append(out, storFileView{Path: p.Path, Parts: []*storPart{p}, Size: p.Size, KEnc: p.KEnc})
+	}
+	return out
+}
 
 func (s *storShare) size() int64 {
 	var n int64
@@ -109,6 +147,49 @@ type storTG struct {
 	invites map[string]*storInvite
 	f       storFetcher
 	cache   *storCache
+	logf    func(string) // журнал сервера
+
+	routesFn  func() []storRoute // обходные пути программы (выход, WARP, Tor)
+	goodRoute string
+}
+
+func (s *storTG) log(format string, a ...interface{}) {
+	msg := fmt.Sprintf(format, a...)
+	log.Print("Хранилище: " + msg)
+	if s.logf != nil {
+		s.logf(time.Now().Format("02.01 15:04:05") + " Хранилище: " + msg)
+	}
+}
+
+// storZapWriter — предупреждения библиотеки Telegram в журнал сервера (без повторов подряд).
+type storZapWriter struct {
+	s    *storTG
+	mu   sync.Mutex
+	last string
+	n    int
+}
+
+func (w *storZapWriter) Write(p []byte) (int, error) {
+	line := strings.TrimSpace(string(p))
+	if i := strings.Index(line, `"errorVerbose"`); i > 0 {
+		line = line[:i]
+	}
+	if len(line) > 400 {
+		line = line[:400]
+	}
+	w.mu.Lock()
+	dup := line == w.last
+	w.last = line
+	if dup {
+		w.n++
+	} else {
+		w.n = 0
+	}
+	w.mu.Unlock()
+	if !dup || w.n%20 == 0 {
+		w.s.log("бот: %s", line)
+	}
+	return len(p), nil
 }
 
 // storBotDefault — токен бота, вшитый при сборке (секрет GitHub HR_BOT_TOKEN, только сборка разработчика).
@@ -123,6 +204,8 @@ var (
 func (d *DevServer) storTG() *storTG {
 	storTGOnce.Do(func() {
 		storTGInst = newStorTG(d.path("hranilishche"))
+		storTGInst.logf = d.addJournal
+		storTGInst.routesFn = d.storRoutes
 		storTGInst.start()
 	})
 	return storTGInst
@@ -210,9 +293,81 @@ func (s *storTG) setStatus(st string) {
 	s.mu.Unlock()
 }
 
+// storRoutes — обходные пути этой программы: компьютер-выход (дома, где Telegram открыт),
+// Cloudflare WARP, Tor.
+func (d *DevServer) storRoutes() []storRoute {
+	var out []storRoute
+	if d.exitRecent() {
+		out = append(out, storRoute{"через компьютер-выход", func(ctx context.Context, network, addr string) (net.Conn, error) {
+			h, p, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			port, _ := strconv.Atoi(p)
+			return d.dialExit(h, port)
+		}})
+	}
+	if d.a != nil && d.a.eng != nil {
+		e := d.a.eng
+		for _, u := range []Upstream{e.Warp, e.Tor} {
+			if u == nil || isNilUpstream(u) || !u.Enabled() {
+				continue
+			}
+			u := u
+			out = append(out, storRoute{"через " + upLabel(u.Name()), func(ctx context.Context, network, addr string) (net.Conn, error) {
+				h, p, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				port, _ := strconv.Atoi(p)
+				return e.upDial(u, h, port)
+			}})
+		}
+	}
+	return out
+}
+
+// isNilUpstream — интерфейс с nil-указателем внутри (*Warp(nil)).
+func isNilUpstream(u Upstream) bool {
+	switch v := u.(type) {
+	case *Warp:
+		return v == nil
+	case *Tor:
+		return v == nil
+	}
+	return false
+}
+
+// storRoute — путь до Telegram: напрямую или через обход (в России Telegram режут).
+type storRoute struct {
+	name string
+	dial func(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
+func (s *storTG) routes() []storRoute {
+	var out []storRoute
+	if s.routesFn != nil {
+		out = s.routesFn()
+	}
+	return append(out, storRoute{"напрямую", func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
+	}})
+}
+
 func (s *storTG) loop(ctx context.Context, tok string) {
 	wait := 5 * time.Second
+	try := 0
 	for ctx.Err() == nil {
+		routes := s.routes()
+		s.mu.Lock()
+		good := s.goodRoute
+		s.mu.Unlock()
+		rt := routes[try%len(routes)]
+		for _, r := range routes { // сначала путь, который сработал в прошлый раз
+			if try == 0 && r.name == good {
+				rt = r
+			}
+		}
 		disp := tg.NewUpdateDispatcher()
 		disp.OnNewMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
 			if m, ok := u.Message.(*tg.Message); ok {
@@ -220,13 +375,31 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 			}
 			return nil
 		})
+		zw := &storZapWriter{s: s}
+		enc := zap.NewDevelopmentEncoderConfig()
+		enc.TimeKey = ""
 		cl := telegram.NewClient(storTGAppID, storTGAppHash, telegram.Options{
 			SessionStorage: &session.FileStorage{Path: filepath.Join(s.dir, "bot.session")},
 			UpdateHandler:  disp,
-			Logger:         zap.NewNop(),
+			Resolver:       dcs.Plain(dcs.PlainOptions{Dial: rt.dial}),
+			Logger:         zap.New(zapcore.NewCore(zapcore.NewConsoleEncoder(enc), zapcore.AddSync(zw), zap.WarnLevel)),
 		})
 		started := time.Now()
-		err := cl.Run(ctx, func(ctx context.Context) error {
+		s.setStatus("подключаю бота (" + rt.name + ")…")
+		s.log("подключаю бота к Telegram: %s", rt.name)
+		// Не ответил за 40 секунд — пробуем следующий путь.
+		attempt, cancel := context.WithCancel(ctx)
+		connected := make(chan struct{})
+		go func() {
+			select {
+			case <-connected:
+			case <-attempt.Done():
+			case <-time.After(40 * time.Second):
+				s.log("бот: %s — Telegram не отвечает", rt.name)
+				cancel()
+			}
+		}()
+		err := cl.Run(attempt, func(ctx context.Context) error {
 			st, err := cl.Auth().Status(ctx)
 			if err != nil {
 				return err
@@ -240,34 +413,38 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 			if err != nil {
 				return err
 			}
+			close(connected)
 			s.mu.Lock()
-			s.bot, s.api = self.Username, cl.API()
-			s.status = "бот @" + self.Username + " работает"
+			s.bot, s.api, s.goodRoute = self.Username, cl.API(), rt.name
+			s.status = "бот @" + self.Username + " работает (" + rt.name + ")"
 			s.mu.Unlock()
-			log.Printf("Хранилище: бот @%s подключён", self.Username)
+			s.log("бот @%s подключён: %s, за %v", self.Username, rt.name, time.Since(started).Round(time.Second))
 			<-ctx.Done()
 			return ctx.Err()
 		})
+		cancel()
 		s.mu.Lock()
 		s.api = nil
 		s.mu.Unlock()
 		if ctx.Err() != nil {
 			return
 		}
-		msg := "?"
-		if err != nil {
-			msg = err.Error()
-		}
 		if tgerr.Is(err, "ACCESS_TOKEN_INVALID", "ACCESS_TOKEN_EXPIRED", "AUTH_KEY_UNREGISTERED") {
 			os.Remove(filepath.Join(s.dir, "bot.session"))
 			s.setStatus("Telegram не принял токен бота — создайте новый у @BotFather и вставьте его снова")
 			return
 		}
-		s.setStatus("нет связи с Telegram (" + msg + "), пробую снова…")
-		log.Printf("Хранилище: бот: %v", err)
-		if time.Since(started) > 5*time.Minute {
-			wait = 5 * time.Second
+		try++
+		if try%len(routes) != 0 {
+			continue // сразу следующий путь
 		}
+		names := make([]string, len(routes))
+		for k, r := range routes {
+			names[k] = r.name
+		}
+		st := "Telegram недоступен ни одним путём (" + strings.Join(names, ", ") + "). В России Telegram режут: включите в программе WARP или Tor, либо держите включённым компьютер-выход"
+		s.setStatus(st + " — пробую снова…")
+		s.log("бот: %s", st)
 		select {
 		case <-ctx.Done():
 			return
@@ -281,23 +458,37 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 
 var storCodeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,40}$`)
 
-// parseShareCaption: «hrshare <код> <i> <n>\n<имя>».
+// parseShareCaption: «hrshare <код> <i> <n>\n<путь>[\nk:<ключ файла>]».
 func parseShareCaption(c string) (code string, i, n int, name string, ok bool) {
+	code, i, n, name, _, ok = parseShareCaption2(c)
+	return
+}
+
+func parseShareCaption2(c string) (code string, i, n int, name, kenc string, ok bool) {
 	first, rest, _ := strings.Cut(c, "\n")
+	rest, third, _ := strings.Cut(rest, "\n")
+	if strings.HasPrefix(third, "k:") && len(third) < 300 {
+		kenc = third[2:]
+	}
 	f := strings.Fields(first)
 	if len(f) != 4 || f[0] != "hrshare" || !storCodeRe.MatchString(f[1]) {
 		return
 	}
 	i, err1 := strconv.Atoi(f[2])
 	n, err2 := strconv.Atoi(f[3])
-	if err1 != nil || err2 != nil || n < 1 || n > 1000 || i < 1 || i > n {
+	if err1 != nil || err2 != nil || n < 1 || n > 20000 || i < 1 || i > n {
 		return
 	}
 	name = strings.TrimSpace(rest)
-	if name == "" || len(name) > 500 || strings.ContainsAny(name, "/\\\x00") {
+	if name == "" || len(name) > 1000 || strings.ContainsAny(name, "\\\x00") || strings.HasPrefix(name, "/") {
 		return
 	}
-	return f[1], i, n, name, true
+	for _, seg := range strings.Split(name, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return
+		}
+	}
+	return f[1], i, n, name, kenc, true
 }
 
 func storPartOf(m *tg.Message) (storPart, bool) {
@@ -335,7 +526,7 @@ func (s *storTG) onMessage(m *tg.Message) {
 	if !ok {
 		return
 	}
-	code, i, n, name, ok := parseShareCaption(m.Message)
+	code, i, n, name, kenc, ok := parseShareCaption2(m.Message)
 	if !ok {
 		return
 	}
@@ -343,7 +534,10 @@ func (s *storTG) onMessage(m *tg.Message) {
 	if !ok {
 		return
 	}
-	pt.I = i
+	pt.I, pt.Path, pt.KEnc = i, name, kenc
+	if j := strings.IndexByte(name, '/'); j > 0 {
+		name = name[:j] // имя ссылки — имя папки
+	}
 	s.addPart(code, from.UserID, n, name, pt)
 }
 
@@ -518,9 +712,21 @@ func (s *storTG) block(ctx context.Context, sh *storShare, pt *storPart, off int
 }
 
 type storReader struct {
-	s   *storTG
-	sh  *storShare
-	ctx context.Context
+	s     *storTG
+	sh    *storShare
+	ctx   context.Context
+	parts []*storPart // nil — все части ссылки
+}
+
+func (r *storReader) list() []*storPart {
+	if r.parts != nil {
+		return r.parts
+	}
+	out := make([]*storPart, len(r.sh.Parts))
+	for i := range r.sh.Parts {
+		out[i] = &r.sh.Parts[i]
+	}
+	return out
 }
 
 func (r *storReader) ReadAt(p []byte, off int64) (int, error) {
@@ -529,12 +735,12 @@ func (r *storReader) ReadAt(p []byte, off int64) (int, error) {
 		// какая часть
 		base := int64(0)
 		var pt *storPart
-		for i := range r.sh.Parts {
-			if off < base+r.sh.Parts[i].Size {
-				pt = &r.sh.Parts[i]
+		for _, x := range r.list() {
+			if off < base+x.Size {
+				pt = x
 				break
 			}
-			base += r.sh.Parts[i].Size
+			base += x.Size
 		}
 		if pt == nil {
 			return n, io.EOF
@@ -683,11 +889,110 @@ func (s *storTG) serveT(w http.ResponseWriter, r *http.Request, parts []string) 
 		storHTML(w, 400, "Ошибка", `<div class="box center"><h1>Ссылка повреждена</h1><p>Скопируйте её целиком ещё раз.</p></div>`)
 		return
 	}
+	if sh.folder() {
+		s.serveFolder(w, r, code, sh, parts, key)
+		return
+	}
 	if len(parts) >= 4 && parts[2] == "f" {
 		s.serveFile(w, r, sh, key, enc)
 		return
 	}
 	s.page(w, r, code, sh, enc)
+}
+
+// fileKey — ключ файла папки: расшифровывается ключом из ссылки.
+func storFileKey(linkKey []byte, kenc string) ([]byte, error) {
+	b, err := base64.RawURLEncoding.DecodeString(kenc)
+	if err != nil || len(b) < chacha20poly1305.NonceSizeX+16 || linkKey == nil {
+		return nil, errors.New("нет ключа")
+	}
+	a, err := chacha20poly1305.NewX(linkKey)
+	if err != nil {
+		return nil, err
+	}
+	return a.Open(nil, b[:chacha20poly1305.NonceSizeX], b[chacha20poly1305.NonceSizeX:], nil)
+}
+
+// serveFolder — ссылка на папку: список файлов, страница файла (/v/<n>/…), сам файл (/f/<n>/…).
+func (s *storTG) serveFolder(w http.ResponseWriter, r *http.Request, code string, sh *storShare, parts []string, linkKey []byte) {
+	e := html.EscapeString
+	files := sh.files()
+	q := ""
+	if k := r.URL.Query().Get("k"); k != "" {
+		q = "?k=" + url.QueryEscape(k)
+	}
+	if len(parts) >= 4 && (parts[2] == "f" || parts[2] == "v") {
+		idx, err := strconv.Atoi(parts[3])
+		if err != nil || idx < 0 || idx >= len(files) {
+			http.NotFound(w, r)
+			return
+		}
+		fv := files[idx]
+		name := fv.Path[strings.LastIndexByte(fv.Path, '/')+1:]
+		var rd io.ReaderAt = &storReader{s: s, sh: sh, ctx: r.Context(), parts: fv.Parts}
+		size := fv.Size
+		if fv.KEnc != "" {
+			fk, err := storFileKey(linkKey, fv.KEnc)
+			if err != nil {
+				http.Error(w, "ссылка повреждена — скопируйте её целиком", 400)
+				return
+			}
+			if parts[2] == "f" {
+				d, err := newStorDec(rd, size, fk)
+				if err != nil {
+					http.Error(w, "не удалось открыть файл: "+err.Error(), 502)
+					return
+				}
+				rd = d
+			}
+			size = storPlainSize(size)
+		}
+		base := "/t/" + code + "/f/" + strconv.Itoa(idx) + "/" + url.PathEscape(name)
+		if parts[2] == "v" {
+			src := base + q
+			dl := base + q + map[bool]string{true: "&", false: "?"}[q != ""] + "dl=1"
+			preview := `<div class="ficon">📄</div>`
+			switch storKind(name) {
+			case "image":
+				preview = `<img src="` + e(src) + `" alt="">`
+			case "video", "video-other":
+				preview = `<video src="` + e(src) + `" controls playsinline preload="metadata"></video>`
+			case "audio":
+				preview = `<audio src="` + e(src) + `" controls></audio>`
+			case "pdf":
+				preview = `<iframe src="` + e(src) + `"></iframe>`
+			}
+			back := "/t/" + code + "/" + url.PathEscape(sh.Name) + q
+			storHTML(w, 200, name, `<div class="box"><p><a href="`+e(back)+`">‹ 📁 `+e(sh.Name)+`</a></p><div class="preview">`+preview+`</div><h1>`+e(name)+
+				`</h1><p class="muted">`+e(fv.Path)+` · `+storSize(size)+`</p><div class="actions"><a class="btn primary" href="`+e(dl)+`">Скачать</a></div></div>`)
+			return
+		}
+		disp := "inline"
+		if r.URL.Query().Has("dl") {
+			disp = "attachment"
+		}
+		w.Header().Set("Content-Disposition", disp+"; filename*=UTF-8''"+url.PathEscape(name))
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		if ct := storMime(name); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		http.ServeContent(w, r, name, time.Unix(sh.Created, 0), io.NewSectionReader(rd, 0, size))
+		return
+	}
+	var rows strings.Builder
+	var total int64
+	for i, fv := range files {
+		size := fv.Size
+		if fv.KEnc != "" {
+			size = storPlainSize(size)
+		}
+		total += size
+		rel := strings.TrimPrefix(fv.Path, sh.Name+"/")
+		rows.WriteString(`<a class="row" href="/t/` + code + `/v/` + strconv.Itoa(i) + `/` + url.PathEscape(rel[strings.LastIndexByte(rel, '/')+1:]) + e(q) + `"><span>` + e(rel) +
+			`</span><span class="muted">` + storSize(size) + `</span></a>`)
+	}
+	storHTML(w, 200, sh.Name, `<div class="box"><h1>📁 `+e(sh.Name)+`</h1><p class="muted">`+strconv.Itoa(len(files))+` файлов · `+storSize(total)+`</p><div class="list">`+rows.String()+
+		`</div><p class="small">Папка из <a href="`+e(storAppURL)+`">Хранилища</a> — облака в Telegram для Windows, Linux и Android.</p></div>`)
 }
 
 func storKey(r *http.Request) ([]byte, bool, error) {
