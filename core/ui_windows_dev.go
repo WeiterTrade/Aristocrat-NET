@@ -171,11 +171,22 @@ func (u *nativeUI) devPage(id string) *sPage {
 				{label: "Ссылка на сервер", act: func() { u.devHapp(false, false) }},
 			}},
 			section("Ссылки «Хранилища»"),
-			{kind: kText, title: "Ссылки «Поделиться» из приложения Хранилище (облако в Internet Archive) открываются через этот " +
-				"сервер — у тех, у кого archive.org заблокирован. Скопируйте адрес и вставьте его в Хранилище: " +
-				"«Настройки → Ссылки «Поделиться»». Работает, пока включена раздача; отдельных программ не нужно."},
+			{kind: kText, title: "Ссылки «Ссылка» и приглашения в общие папки из Хранилища (облако в Telegram) работают через этот " +
+				"сервер и бота Telegram. Один раз: в Telegram откройте @BotFather → /newbot → придумайте имя → скопируйте токен " +
+				"(строка вида 123456789:AA…) и нажмите «Вставить токен бота». Работает, пока включена раздача."},
+			{kind: kText, title: "Бот: " + u.a.dev.storTG().Status()},
 			{kind: kButtons, btns: []*sBtn{
-				{label: "Копировать адрес для Хранилища", primary: true, act: func() {
+				{label: "Вставить токен бота", primary: true, act: func() {
+					txt, _ := walk.Clipboard().Text()
+					if err := u.a.dev.storTG().SetToken(txt); err != nil {
+						walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconInformation)
+						return
+					}
+					u.showToast("Токен принят — бот подключается")
+				}},
+			}},
+			{kind: kButtons, btns: []*sBtn{
+				{label: "Копировать адрес для Хранилища", act: func() {
 					go func() {
 						link, err := u.a.dev.StorageURL()
 						u.mw.Synchronize(func() {

@@ -454,9 +454,9 @@ func (e *Engine) handle(c net.Conn) {
 			return
 		}
 	}
-	if e.Share != nil && e.Share.Web != nil && b[0] == 'G' {
-		// Ссылки «Поделиться» Хранилища: GET /s/… (страница) и GET /d/… (файл).
-		if p, err := br.Peek(7); err == nil && (string(p) == "GET /s/" || string(p) == "GET /d/") {
+	if e.Share != nil && e.Share.Web != nil && (b[0] == 'G' || b[0] == 'P' || b[0] == 'H') {
+		// Ссылки «Поделиться» Хранилища: GET /s/… /d/… (archive.org), GET /t/… (Telegram), /i/… (приглашения).
+		if p, err := br.Peek(8); err == nil && storWebPrefix(string(p)) {
 			e.serveWeb(c, br)
 			return
 		}
@@ -1212,6 +1212,15 @@ func (e *Engine) serveWeb(c net.Conn, br *bufio.Reader) {
 			}
 		}}
 	_ = srv.Serve(ln)
+}
+
+func storWebPrefix(p string) bool {
+	for _, pre := range []string{"GET /s/", "GET /d/", "GET /t/", "GET /i/", "HEAD /t/", "POST /i/"} {
+		if strings.HasPrefix(p, pre) {
+			return true
+		}
+	}
+	return false
 }
 
 // peekedConn — соединение, у которого начало уже прочитано в bufio.Reader.

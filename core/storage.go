@@ -30,6 +30,7 @@ const storAppURL = "https://github.com/WeiterTrade/Hranilishche-Talant/releases/
 
 // storageWeb — обработчик страниц и файлов Хранилища для раздачи.
 func (d *DevServer) storageWeb() http.Handler {
+	d.storTG() // бот Хранилища (Telegram) запускается вместе с раздачей
 	cl := &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: netDial, MaxIdleConnsPerHost: 8,
 		IdleConnTimeout: 90 * time.Second, ResponseHeaderTimeout: 60 * time.Second}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +40,10 @@ func (d *DevServer) storageWeb() http.Handler {
 			storDownload(w, r, cl, parts[1], strings.Join(parts[2:], "/"))
 		case len(parts) >= 2 && parts[0] == "s":
 			storPage(w, r, cl, parts[1], strings.Join(parts[2:], "/"), storAppURL)
+		case len(parts) >= 2 && parts[0] == "t":
+			d.storTG().serveT(w, r, parts)
+		case len(parts) >= 2 && parts[0] == "i":
+			d.storTG().serveI(w, r, parts)
 		default:
 			http.NotFound(w, r)
 		}

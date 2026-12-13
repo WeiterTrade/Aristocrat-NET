@@ -17,3 +17,11 @@ require (
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	gopkg.in/Knetic/govaluate.v3 v3.0.0 // indirect
 )
+
+// Бот «Хранилища» (ссылки из Telegram) — только в сборке сервера (-tags dev).
+// Версия 0.89 — последняя, что собирается Go 1.20 (Windows 7).
+require (
+	github.com/gotd/td v0.89.0
+	go.uber.org/zap v1.26.0
+	golang.org/x/crypto v0.14.0
+)
