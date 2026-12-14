@@ -738,10 +738,13 @@ func (d *DevServer) happSub(tok, host string) string {
 	d.mu.Unlock()
 	// Адрес сервера — тот, по которому Happ пришёл за подпиской; если его нет — внешний IP.
 	ip := ""
-	if h, _, err := net.SplitHostPort(host); err == nil && net.ParseIP(h) != nil {
-		ip = h
-	} else if net.ParseIP(host) != nil {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if net.ParseIP(host) != nil {
 		ip = host
+	} else if v := sslipIP(host); v != "" { // «185-73-126-250.sslip.io» — адрес прямо в имени
+		ip = v
 	}
 	if ip == "" {
 		var err error
@@ -774,4 +777,21 @@ func (d *DevServer) checkHapp(hash string) *ShareClient {
 		d.addJournal(fmt.Sprintf("%s подключился: %s", now.Format("02.01 15:04"), describeClient(c)))
 	}
 	return c.stats
+}
+
+// sslipIP — IP из имени вида «1-2-3-4.sslip.io» ("" — не такое имя).
+func sslipIP(host string) string {
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if !strings.HasSuffix(h, ".sslip.io") {
+		return ""
+	}
+	h = strings.TrimSuffix(h, ".sslip.io")
+	if i := strings.LastIndexByte(h, '.'); i >= 0 {
+		h = h[i+1:]
+	}
+	ip := net.ParseIP(strings.ReplaceAll(h, "-", "."))
+	if ip == nil || ip.To4() == nil {
+		return ""
+	}
+	return ip.String()
 }
