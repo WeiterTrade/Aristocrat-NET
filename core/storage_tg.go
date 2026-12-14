@@ -135,7 +135,8 @@ type storFetcher interface {
 }
 
 type storTG struct {
-	dir string
+	dir  string
+	zcrc *zipCRCs
 
 	mu      sync.Mutex
 	token   string
@@ -921,6 +922,43 @@ func (s *storTG) serveFolder(w http.ResponseWriter, r *http.Request, code string
 	if k := r.URL.Query().Get("k"); k != "" {
 		q = "?k=" + url.QueryEscape(k)
 	}
+	// открыть файл папки (расшифрованный)
+	openFile := func(ctx context.Context, fv storFileView) (io.ReaderAt, int64, error) {
+		var rd io.ReaderAt = &storReader{s: s, sh: sh, ctx: ctx, parts: fv.Parts}
+		if fv.KEnc == "" {
+			return rd, fv.Size, nil
+		}
+		fk, err := storFileKey(linkKey, fv.KEnc)
+		if err != nil {
+			return nil, 0, errors.New("ссылка повреждена — скопируйте её целиком")
+		}
+		d, err := newStorDec(rd, fv.Size, fk)
+		if err != nil {
+			return nil, 0, err
+		}
+		return d, d.plain, nil
+	}
+	if len(parts) >= 3 && parts[2] == "zip" {
+		// Вся папка одним ZIP (без сжатия, с докачкой).
+		ents := make([]*zipEntry, 0, len(files))
+		for i, fv := range files {
+			fv := fv
+			size := fv.Size
+			if fv.KEnc != "" {
+				size = storPlainSize(size)
+			}
+			ents = append(ents, &zipEntry{name: fv.Path, size: size, key: code + "/" + strconv.Itoa(i) + "/" + strconv.FormatInt(size, 10),
+				open: func() (io.ReaderAt, error) { rd, _, err := openFile(r.Context(), fv); return rd, err }})
+		}
+		z := newZipArchive(ents, s.zipCRCs(), time.Unix(sh.Created, 0))
+		name := sh.Name + ".zip"
+		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(name))
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("ETag", `"`+code+"-"+strconv.FormatInt(z.Size(), 36)+`"`)
+		http.ServeContent(w, r, name, time.Unix(sh.Created, 0), io.NewSectionReader(z, 0, z.Size()))
+		return
+	}
 	if len(parts) >= 4 && (parts[2] == "f" || parts[2] == "v") {
 		idx, err := strconv.Atoi(parts[3])
 		if err != nil || idx < 0 || idx >= len(files) {
@@ -988,11 +1026,33 @@ func (s *storTG) serveFolder(w http.ResponseWriter, r *http.Request, code string
 		}
 		total += size
 		rel := strings.TrimPrefix(fv.Path, sh.Name+"/")
-		rows.WriteString(`<a class="row" href="/t/` + code + `/v/` + strconv.Itoa(i) + `/` + url.PathEscape(rel[strings.LastIndexByte(rel, '/')+1:]) + e(q) + `"><span>` + e(rel) +
-			`</span><span class="muted">` + storSize(size) + `</span></a>`)
+		fname := url.PathEscape(rel[strings.LastIndexByte(rel, '/')+1:])
+		dl := "/t/" + code + "/f/" + strconv.Itoa(i) + "/" + fname + q + map[bool]string{true: "&", false: "?"}[q != ""] + "dl=1"
+		rows.WriteString(`<div class="row frow"><a class="fname" href="/t/` + code + `/v/` + strconv.Itoa(i) + `/` + fname + e(q) + `">` + e(rel) +
+			`</a><span class="muted fsize">` + storSize(size) + `</span><a class="fdl" href="` + e(dl) + `" title="Скачать" download>` + storDLIcon + `</a></div>`)
 	}
-	storHTML(w, 200, sh.Name, `<div class="box"><h1>📁 `+e(sh.Name)+`</h1><p class="muted">`+strconv.Itoa(len(files))+` файлов · `+storSize(total)+`</p><div class="list">`+rows.String()+
-		`</div><p class="small">Папка из <a href="`+e(storAppURL)+`">Хранилища</a> — облака в Telegram для Windows, Linux и Android.</p></div>`)
+	zipURL := "/t/" + code + "/zip/" + url.PathEscape(sh.Name+".zip") + q
+	storHTML(w, 200, sh.Name, storFolderCSS+`<div class="box"><div class="fhead"><div><h1>📁 `+e(sh.Name)+`</h1><p class="muted">`+strconv.Itoa(len(files))+` файлов · `+storSize(total)+
+		`</p></div><a class="btn primary zipbtn" href="`+e(zipURL)+`" download>`+storDLIcon+` Скачать всё (ZIP)</a></div><div class="list">`+rows.String()+
+		`</div><p class="small">ZIP собирается на лету без сжатия — скачивание начинается сразу и поддерживает докачку. `+
+		`Папка из <a href="`+e(storAppURL)+`">Хранилища</a> — облака в Telegram для Windows, Linux и Android.</p></div>`)
+}
+
+const storDLIcon = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>`
+
+const storFolderCSS = `<style>.fhead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}.fhead h1{margin-bottom:4px}
+.zipbtn{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.frow{align-items:center}.frow:hover{background:#f8fafc}
+.fname{flex:1;min-width:0;color:#1d2433;text-decoration:none;overflow-wrap:anywhere}.fname:hover{color:#2f6fed}.fsize{white-space:nowrap}
+.fdl{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;color:#2f6fed;flex:none}.fdl:hover{background:#eaf1ff}
+@media(max-width:600px){.zipbtn{width:100%;justify-content:center}}</style>`
+
+func (s *storTG) zipCRCs() *zipCRCs {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.zcrc == nil {
+		s.zcrc = loadZipCRCs(s.dir)
+	}
+	return s.zcrc
 }
 
 func storKey(r *http.Request) ([]byte, bool, error) {
