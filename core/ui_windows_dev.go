@@ -7,6 +7,7 @@ package main
 // режима «Через разработчика».
 
 import (
+	"fmt"
 	"image"
 	"io"
 	"math"
@@ -185,6 +186,24 @@ func (u *nativeUI) devPage(id string) *sPage {
 					u.showToast("Токен принят — бот подключается")
 				}},
 			}},
+			{kind: kText, title: "Чтобы файлы по ссылкам скачивались быстро, добавьте свой VPN: скопируйте ссылку на подписку " +
+				"(как для Happ или v2rayNG, https://…) и нажмите «Вставить подписку VPN». Через неё пойдёт только связь этого бота " +
+				"с Telegram. Программа сама выберет самый быстрый сервер и раз в полчаса проверяет, что он работает."},
+			{kind: kText, title: "VPN: " + u.a.dev.storTG().VPNStatus()},
+			{kind: kButtons, btns: []*sBtn{
+				{label: "Вставить подписку VPN", primary: true, act: u.devPasteVPN},
+				{label: "Проверить", act: func() {
+					u.a.dev.storTG().CheckVPN()
+					u.devWatchVPN()
+				}},
+				{label: "Убрать", act: func() {
+					if walk.MsgBox(u.mw, appTitle, "Убрать подписку VPN? Ссылки Хранилища снова пойдут через WARP, Tor или компьютер-выход.",
+						walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == win.IDYES {
+						u.a.dev.storTG().ClearVPN()
+						u.devWatchVPN()
+					}
+				}},
+			}},
 			{kind: kButtons, btns: []*sBtn{
 				{label: "Копировать адрес для Хранилища", act: func() {
 					go func() {
@@ -241,6 +260,43 @@ func (u *nativeUI) devPage(id string) *sPage {
 		}}
 	}
 	return nil
+}
+
+// devPasteVPN — подписка VPN для бота «Хранилища» из буфера обмена.
+func (u *nativeUI) devPasteVPN() {
+	txt, _ := walk.Clipboard().Text()
+	u.showToast("Загружаю подписку…")
+	go func() {
+		n, err := u.a.dev.storTG().SetVPN(txt)
+		u.mw.Synchronize(func() {
+			if err != nil {
+				walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconInformation)
+				return
+			}
+			u.showToast(fmt.Sprintf("Подписка добавлена, серверов: %d. Выбираю самый быстрый…", n))
+			u.devWatchVPN()
+		})
+	}()
+}
+
+// devWatchVPN — обновляет страницу, пока идёт проверка серверов.
+func (u *nativeUI) devWatchVPN() {
+	page, was := u.page, ""
+	go func() {
+		for i := 0; i < 180; i++ {
+			st := u.a.dev.storTG().VPNStatus() + u.a.dev.storTG().Status()
+			if st != was {
+				was = st
+				u.mw.Synchronize(func() {
+					if u.page == page {
+						u.layoutPage()
+						u.refreshPage()
+					}
+				})
+			}
+			time.Sleep(time.Second)
+		}
+	}()
 }
 
 func (u *nativeUI) devLogin() {

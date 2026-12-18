@@ -152,6 +152,11 @@ type storTG struct {
 
 	routesFn  func() []storRoute // обходные пути программы (выход, WARP, Tor)
 	goodRoute string
+	curRoute  string // путь, по которому бот сейчас подключён
+	vpn       *storVPN
+	attempt   context.CancelFunc // прервать текущее подключение
+	again     bool               // просили подключиться заново
+	kick      chan struct{}
 }
 
 func (s *storTG) log(format string, a ...interface{}) {
@@ -207,6 +212,7 @@ func (d *DevServer) storTG() *storTG {
 		storTGInst = newStorTG(d.path("hranilishche"))
 		storTGInst.logf = d.addJournal
 		storTGInst.routesFn = d.storRoutes
+		go storTGInst.vpn.run(context.Background())
 		storTGInst.start()
 	})
 	return storTGInst
@@ -214,8 +220,10 @@ func (d *DevServer) storTG() *storTG {
 
 func newStorTG(dir string) *storTG {
 	os.MkdirAll(dir, 0700)
-	s := &storTG{dir: dir, shares: map[string]*storShare{}, invites: map[string]*storInvite{}, cache: newStorCache(48)}
+	s := &storTG{dir: dir, shares: map[string]*storShare{}, invites: map[string]*storInvite{}, cache: newStorCache(96)}
 	s.f = s
+	s.kick = make(chan struct{}, 1)
+	s.vpn = newStorVPN(s, dir)
 	if b, err := os.ReadFile(filepath.Join(dir, "bot-token.txt")); err == nil {
 		s.token = strings.TrimSpace(string(b))
 	}
@@ -347,8 +355,11 @@ type storRoute struct {
 
 func (s *storTG) routes() []storRoute {
 	var out []storRoute
+	if s.vpn != nil && s.vpn.on() { // своя подписка VPN — самый быстрый путь
+		out = append(out, storRoute{storVPNRoute, s.vpn.dial})
+	}
 	if s.routesFn != nil {
-		out = s.routesFn()
+		out = append(out, s.routesFn()...)
 	}
 	return append(out, storRoute{"напрямую", func(ctx context.Context, network, addr string) (net.Conn, error) {
 		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
@@ -361,11 +372,14 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 	for ctx.Err() == nil {
 		routes := s.routes()
 		s.mu.Lock()
+		if s.again {
+			s.again, try, wait = false, 0, 5*time.Second
+		}
 		good := s.goodRoute
 		s.mu.Unlock()
 		rt := routes[try%len(routes)]
 		for _, r := range routes { // сначала путь, который сработал в прошлый раз
-			if try == 0 && r.name == good {
+			if try == 0 && r.name == good && routes[0].name != storVPNRoute {
 				rt = r
 			}
 		}
@@ -390,6 +404,9 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 		s.log("подключаю бота к Telegram: %s", rt.name)
 		// Не ответил за 40 секунд — пробуем следующий путь.
 		attempt, cancel := context.WithCancel(ctx)
+		s.mu.Lock()
+		s.attempt = cancel
+		s.mu.Unlock()
 		connected := make(chan struct{})
 		go func() {
 			select {
@@ -416,7 +433,7 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 			}
 			close(connected)
 			s.mu.Lock()
-			s.bot, s.api, s.goodRoute = self.Username, cl.API(), rt.name
+			s.bot, s.api, s.goodRoute, s.curRoute = self.Username, cl.API(), rt.name, rt.name
 			s.status = "бот @" + self.Username + " работает (" + rt.name + ")"
 			s.mu.Unlock()
 			s.log("бот @%s подключён: %s, за %v", self.Username, rt.name, time.Since(started).Round(time.Second))
@@ -425,7 +442,9 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 		})
 		cancel()
 		s.mu.Lock()
-		s.api = nil
+		worked := s.api != nil
+		s.api, s.curRoute, s.attempt = nil, "", nil
+		again := s.again
 		s.mu.Unlock()
 		if ctx.Err() != nil {
 			return
@@ -435,6 +454,13 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 			s.setStatus("Telegram не принял токен бота — создайте новый у @BotFather и вставьте его снова")
 			return
 		}
+		if again {
+			continue // сменился VPN — сразу заново, с первого пути
+		}
+		if worked && time.Since(started) > 2*time.Minute {
+			try, wait = 0, 5*time.Second // работало и оборвалось — начинаем снова с лучшего пути
+			continue
+		}
 		try++
 		if try%len(routes) != 0 {
 			continue // сразу следующий путь
@@ -443,12 +469,13 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 		for k, r := range routes {
 			names[k] = r.name
 		}
-		st := "Telegram недоступен ни одним путём (" + strings.Join(names, ", ") + "). В России Telegram режут: включите в программе WARP или Tor, либо держите включённым компьютер-выход"
+		st := "Telegram недоступен ни одним путём (" + strings.Join(names, ", ") + "). В России Telegram режут: вставьте здесь свою подписку VPN, включите в программе WARP или Tor, либо держите включённым компьютер-выход"
 		s.setStatus(st + " — пробую снова…")
 		s.log("бот: %s", st)
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.kick:
 		case <-time.After(wait):
 		}
 		if wait < 5*time.Minute {
@@ -580,15 +607,36 @@ func (pt *storPart) location() tg.InputFileLocationClass {
 
 // fetch — настоящий Telegram.
 func (s *storTG) fetch(ctx context.Context, sh *storShare, pt *storPart, off int64, limit int) ([]byte, error) {
+	floods := 0
 	for attempt := 0; ; attempt++ {
 		s.mu.Lock()
 		api, loc := s.api, pt.location()
 		s.mu.Unlock()
+		for i := 0; api == nil && i < 40; i++ { // бот переподключается — скачивание не обрываем
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+			s.mu.Lock()
+			api = s.api
+			s.mu.Unlock()
+		}
 		if api == nil {
 			return nil, errors.New("бот ещё не подключился к Telegram")
 		}
 		res, err := api.UploadGetFile(ctx, &tg.UploadGetFileRequest{Location: loc, Offset: off, Limit: limit})
 		if err != nil {
+			if d, ok := tgerr.AsFloodWait(err); ok && d <= 30*time.Second && floods < 3 { // Telegram просит подождать
+				floods++
+				attempt--
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(d + time.Second):
+				}
+				continue
+			}
 			if attempt == 0 && tgerr.Is(err, "FILE_REFERENCE_EXPIRED", "FILE_REFERENCE_INVALID") && s.refresh(ctx, api, sh, pt) == nil {
 				continue
 			}
@@ -655,7 +703,10 @@ func (s *storTG) check(ctx context.Context, code string) bool {
 
 // ---------- Чтение файла (части подряд, блоки по 1 МБ, кэш и упреждающее чтение) ----------
 
-const storBlock = 1 << 20
+const (
+	storBlock = 1 << 20
+	storAhead = 5 // блоков наперёд: скорость не упирается в задержку до Telegram
+)
 
 type storCacheKey struct {
 	id  int64
@@ -755,8 +806,8 @@ func (r *storReader) ReadAt(p []byte, off int64) (int, error) {
 		if in-bo >= int64(len(b)) {
 			return n, io.ErrUnexpectedEOF
 		}
-		// упреждающее чтение двух следующих блоков (видео) — когда читаем начало блока
-		for k := int64(1); k <= 2 && in-bo < int64(len(p)); k++ {
+		// упреждающее чтение следующих блоков — когда читаем начало блока
+		for k := int64(1); k <= storAhead && in-bo < int64(len(p)); k++ {
 			if nb := bo + k*storBlock; nb < pt.Size {
 				go r.s.block(context.Background(), r.sh, pt, nb)
 			}

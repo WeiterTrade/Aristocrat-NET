@@ -28,3 +28,23 @@ require (
 
 // Библиотека Telegram с поправкой часов (сервер сам подстраивается под время Telegram).
 replace github.com/gotd/td => ./third_party/gotd
+
+// Подписка VPN для бота «Хранилища»: REALITY (uTLS) и WebSocket. Версии — для Go 1.20.
+require (
+	github.com/refraction-networking/utls v1.6.3
+	nhooyr.io/websocket v1.8.10
+)
+
+// Лежат в репозитории: те же проверенные копии, что в «Хранилище».
+require (
+	github.com/andybalholm/brotli v1.0.6 // indirect
+	github.com/cloudflare/circl v1.3.7 // indirect
+	github.com/quic-go/quic-go v0.40.1 // indirect
+)
+
+replace (
+	github.com/andybalholm/brotli => ./third_party/brotli
+	github.com/cloudflare/circl => ./third_party/circl
+	github.com/quic-go/quic-go => ./third_party/quicgo
+	github.com/refraction-networking/utls => ./third_party/utls
+)

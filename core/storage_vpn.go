@@ -1,0 +1,476 @@
+//go:build dev
+
+package main
+
+// Подписка VPN для бота «Хранилища»: файлы по ссылкам сервер берёт из Telegram через самый быстрый
+// сервер подписки, а не через Tor. Остальной интернет сервера не меняется.
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const storVPNRoute = "через VPN"
+
+type storVPN struct {
+	s    *storTG
+	file string
+
+	mu       sync.Mutex
+	conf     storVPNConf
+	best     *VPNServer
+	bestInfo string
+	state    string
+	checking bool
+	wake     chan bool // true — перепроверить все серверы
+	fetched  time.Time
+}
+
+type storVPNConf struct {
+	Sub     string      `json:"sub,omitempty"`
+	Servers []VPNServer `json:"servers,omitempty"`
+	Last    string      `json:"last,omitempty"` // сервер, который работал в прошлый раз
+	HWID    string      `json:"hwid,omitempty"`
+}
+
+func newStorVPN(s *storTG, dir string) *storVPN {
+	v := &storVPN{s: s, file: filepath.Join(dir, "vpn.json"), wake: make(chan bool, 1)}
+	if b, err := os.ReadFile(v.file); err == nil {
+		json.Unmarshal(b, &v.conf)
+	}
+	for i := range v.conf.Servers { // до первой проверки — тот, что работал в прошлый раз
+		if v.conf.Servers[i].ID == v.conf.Last {
+			v.best = &v.conf.Servers[i]
+		}
+	}
+	return v
+}
+
+func (v *storVPN) saveLocked() error {
+	b, _ := json.MarshalIndent(v.conf, "", " ")
+	if err := os.WriteFile(v.file+".tmp", b, 0600); err != nil {
+		return err
+	}
+	return os.Rename(v.file+".tmp", v.file)
+}
+
+func (v *storVPN) on() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.best != nil
+}
+
+// Status — строка для окна.
+func (v *storVPN) Status() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.conf.Servers) == 0 {
+		if v.state != "" {
+			return v.state
+		}
+		return "подписка не добавлена"
+	}
+	if v.checking {
+		return fmt.Sprintf("проверяю серверы (%d)…", len(v.conf.Servers))
+	}
+	if v.best == nil {
+		return "ни один сервер подписки не пропускает к Telegram" + v.state
+	}
+	return "работает через «" + v.best.Name + "»" + v.bestInfo
+}
+
+// clients — способы скачать саму подписку: напрямую, а если её сайт закрыт — через обходные пути программы.
+func (v *storVPN) clients() []*http.Client {
+	out := []*http.Client{{Timeout: 20 * time.Second}}
+	if v.s.routesFn != nil {
+		for _, r := range v.s.routesFn() {
+			if r.name != storVPNRoute {
+				out = append(out, &http.Client{Timeout: 40 * time.Second, Transport: &http.Transport{DialContext: r.dial, DisableKeepAlives: true}})
+			}
+		}
+	}
+	return out
+}
+
+func (v *storVPN) load(sub string) ([]VPNServer, error) {
+	v.mu.Lock()
+	if v.conf.HWID == "" {
+		b := make([]byte, 8)
+		rand.Read(b)
+		v.conf.HWID = hex.EncodeToString(b)
+	}
+	id := v.conf.HWID
+	v.mu.Unlock()
+	var first error
+	for _, hc := range v.clients() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		l, err := fetchVPNSub(ctx, hc, sub, id)
+		cancel()
+		if err == nil {
+			return l, nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return nil, first
+}
+
+func storVPNUsable(l []VPNServer) (out []VPNServer, why string) {
+	for _, x := range l {
+		if x.Note != "" || x.Proto == "mtproxy" {
+			if why == "" {
+				why = x.Note
+			}
+			continue
+		}
+		out = append(out, x)
+	}
+	if why == "" {
+		why = "такие серверы не поддерживаются"
+	}
+	return
+}
+
+// Set — подписка (https://…) или ссылки серверов из буфера обмена. Ждёт загрузки подписки.
+func (v *storVPN) Set(text string) (int, error) {
+	text = strings.TrimSpace(text)
+	low := strings.ToLower(text)
+	var list []VPNServer
+	sub := ""
+	switch {
+	case text == "":
+		return 0, errors.New("буфер обмена пуст. Скопируйте ссылку на подписку VPN (начинается с https://) и нажмите ещё раз")
+	case strings.HasPrefix(low, "happ://"):
+		return 0, errors.New("эта ссылка зашифрована для приложения Happ, прочитать её может только Happ. Нужна обычная ссылка на подписку, https://…")
+	case (strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "http://")) && !strings.ContainsAny(text, " \n\r") && !strings.HasPrefix(low, "https://t.me/proxy"):
+		sub = text
+		l, err := v.load(sub)
+		if err != nil {
+			return 0, err
+		}
+		list = l
+	default:
+		list = parseVPNList(text)
+		if len(list) == 0 {
+			return 0, errors.New("это не похоже на подписку VPN. Скопируйте ссылку вида https://… (как для Happ или v2rayNG) или сами серверы: vless://, trojan://, ss://")
+		}
+	}
+	ok, why := storVPNUsable(list)
+	if len(ok) == 0 {
+		return 0, errors.New("в подписке нет подходящих серверов: " + why)
+	}
+	v.mu.Lock()
+	v.conf.Sub, v.conf.Servers, v.conf.Last = sub, ok, ""
+	v.best, v.bestInfo, v.state, v.fetched = nil, "", "", time.Now()
+	v.checking = true
+	err := v.saveLocked()
+	v.mu.Unlock()
+	if err != nil {
+		return 0, err
+	}
+	v.Check()
+	return len(ok), nil
+}
+
+// Clear — убрать подписку; бот переходит на прежние пути.
+func (v *storVPN) Clear() {
+	v.mu.Lock()
+	was := v.best != nil
+	v.conf = storVPNConf{HWID: v.conf.HWID}
+	v.best, v.bestInfo, v.state, v.checking = nil, "", "", false
+	v.saveLocked()
+	v.mu.Unlock()
+	if was {
+		v.s.reconnect()
+	}
+}
+
+// Check — перепроверить все серверы сейчас.
+func (v *storVPN) Check() {
+	v.mu.Lock()
+	if len(v.conf.Servers) > 0 {
+		v.checking = true
+	}
+	v.mu.Unlock()
+	select {
+	case v.wake <- true:
+	default:
+	}
+}
+
+func (v *storVPN) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	v.mu.Lock()
+	b := v.best
+	v.mu.Unlock()
+	if b == nil {
+		return nil, errors.New("нет рабочего сервера VPN")
+	}
+	d, err := vpnDialer(b.Link)
+	if err != nil {
+		return nil, err
+	}
+	c, err := d(ctx, network, addr)
+	if err != nil && ctx.Err() == nil {
+		select { // сервер перестал отвечать — проверить, не дожидаясь срока
+		case v.wake <- false:
+		default:
+		}
+	}
+	return c, err
+}
+
+// run — проверка при запуске и раз в 30 минут; подписка обновляется раз в 12 часов.
+func (v *storVPN) run(ctx context.Context) {
+	all := true
+	for {
+		v.round(ctx, all)
+		select {
+		case <-ctx.Done():
+			return
+		case all = <-v.wake:
+			if !all { // не чаще раза в полминуты
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(30 * time.Second):
+				}
+			}
+		case <-time.After(30 * time.Minute):
+			all = false
+		}
+	}
+}
+
+func (v *storVPN) round(ctx context.Context, all bool) {
+	v.mu.Lock()
+	sub, n, cur, stale := v.conf.Sub, len(v.conf.Servers), v.best, time.Since(v.fetched) > 12*time.Hour
+	v.mu.Unlock()
+	if n == 0 {
+		return
+	}
+	if !all && cur != nil {
+		if _, err := storVPNProbe(ctx, cur.Link); err == nil {
+			if v.s.route() != storVPNRoute { // VPN жив, а бот ушёл на медленный путь — вернуть
+				v.s.reconnect()
+			}
+			return
+		}
+	}
+	if sub != "" && stale {
+		if l, err := v.load(sub); err == nil {
+			if ok, _ := storVPNUsable(l); len(ok) > 0 {
+				v.mu.Lock()
+				if v.conf.Sub == sub {
+					v.conf.Servers, v.fetched = ok, time.Now()
+					v.saveLocked()
+				}
+				v.mu.Unlock()
+			}
+		} else {
+			v.s.log("VPN: подписка не обновилась: %v", err)
+		}
+	}
+	v.mu.Lock()
+	v.checking = true
+	list := append([]VPNServer(nil), v.conf.Servers...)
+	v.mu.Unlock()
+	best, info, why := storVPNPick(ctx, list)
+	v.mu.Lock()
+	v.checking = false
+	same := false // подписку могли убрать или заменить, пока шла проверка
+	for _, x := range v.conf.Servers {
+		same = same || best != nil && x.ID == best.ID
+	}
+	if best != nil && !same || ctx.Err() != nil {
+		v.mu.Unlock()
+		return
+	}
+	changed := (best == nil) != (v.best == nil) || best != nil && v.best.ID != best.ID
+	v.best, v.bestInfo, v.state = best, info, ""
+	if best == nil {
+		if why != "" {
+			v.state = " (" + why + ")"
+		}
+	} else {
+		v.conf.Last = best.ID
+	}
+	v.saveLocked()
+	v.mu.Unlock()
+	v.s.log("VPN: %s", v.Status())
+	if changed || best != nil && v.s.route() != storVPNRoute {
+		v.s.reconnect()
+	}
+}
+
+// storVPNPick — серверы, через которые Telegram отвечает; из шести самых близких — тот, что быстрее качает.
+func storVPNPick(ctx context.Context, list []VPNServer) (best *VPNServer, info, why string) {
+	type res struct {
+		i     int
+		d     time.Duration
+		speed float64
+		err   error
+	}
+	out := make([]res, len(list))
+	sem := make(chan struct{}, 12)
+	var wg sync.WaitGroup
+	for i := range list {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			d, err := storVPNProbe(ctx, list[i].Link)
+			out[i] = res{i: i, d: d, err: err}
+		}()
+	}
+	wg.Wait()
+	var ok []res
+	for _, r := range out {
+		if r.err == nil {
+			ok = append(ok, r)
+		} else if why == "" {
+			why = shortNetErr(r.err)
+		}
+	}
+	if len(ok) == 0 {
+		return nil, "", why
+	}
+	sort.SliceStable(ok, func(a, b int) bool { return ok[a].d < ok[b].d })
+	top := ok
+	if len(top) > 6 {
+		top = top[:6]
+	}
+	for k := range top { // по одному, чтобы не мешали друг другу
+		top[k].speed = storVPNSpeed(ctx, list[top[k].i].Link)
+	}
+	w := top[0]
+	for _, r := range top[1:] {
+		if r.speed > w.speed*1.15 { // близкие по скорости — берём тот, что ближе
+			w = r
+		}
+	}
+	if w.speed > 0 {
+		info = fmt.Sprintf(", %.1f МБ/с", w.speed/1e6)
+	}
+	info += fmt.Sprintf(", отвечают %d из %d", len(ok), len(list))
+	return &list[w.i], info, ""
+}
+
+// storVPNDC — сервер Telegram для проверки (в тестах — подделка).
+var storVPNDC = "149.154.167.51:443"
+
+// storVPNProbe — настоящий ответ Telegram через сервер: первый шаг протокола MTProto.
+func storVPNProbe(ctx context.Context, link string) (time.Duration, error) {
+	d, err := vpnDialer(link)
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	t := time.Now()
+	c, err := d(ctx, "tcp", storVPNDC)
+	if err != nil {
+		return 0, err
+	}
+	defer c.Close()
+	c.SetDeadline(t.Add(12 * time.Second))
+	nonce := make([]byte, 16)
+	rand.Read(nonce)
+	var b bytes.Buffer
+	b.Write([]byte{0xee, 0xee, 0xee, 0xee}) // «intermediate»: длина + данные
+	binary.Write(&b, binary.LittleEndian, uint32(40))
+	binary.Write(&b, binary.LittleEndian, uint64(0))
+	binary.Write(&b, binary.LittleEndian, uint64(time.Now().Unix())<<32)
+	binary.Write(&b, binary.LittleEndian, uint32(20))
+	binary.Write(&b, binary.LittleEndian, uint32(0xbe7e8ef1)) // req_pq_multi
+	b.Write(nonce)
+	if _, err := c.Write(b.Bytes()); err != nil {
+		return 0, err
+	}
+	h := make([]byte, 4+20+4+16)
+	if _, err := io.ReadFull(c, h); err != nil {
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			err = errors.New("сервер закрыл соединение")
+		}
+		return 0, err
+	}
+	if binary.LittleEndian.Uint32(h[24:]) != 0x05162463 || !bytes.Equal(h[28:44], nonce) {
+		return 0, errors.New("вместо Telegram ответил кто-то другой")
+	}
+	return time.Since(t), nil
+}
+
+var storVPNSpeedURL = "https://speed.cloudflare.com/__down?bytes=8000000"
+
+// storVPNSpeed — байт в секунду, замер не дольше 6 секунд; 0 — не получилось.
+func storVPNSpeed(ctx context.Context, link string) float64 {
+	d, err := vpnDialer(link)
+	if err != nil {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tr := &http.Transport{DialContext: d, DisableKeepAlives: true}
+	req, _ := http.NewRequestWithContext(ctx, "GET", storVPNSpeedURL, nil)
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return 0
+	}
+	t := time.Now()
+	stop := time.AfterFunc(6*time.Second, cancel)
+	defer stop.Stop()
+	n, _ := io.Copy(io.Discard, resp.Body)
+	if n < 64<<10 {
+		return 0
+	}
+	return float64(n) / (time.Since(t).Seconds() + 0.001)
+}
+
+// ---------- Для окна сервера ----------
+
+func (s *storTG) VPNStatus() string               { return s.vpn.Status() }
+func (s *storTG) SetVPN(text string) (int, error) { return s.vpn.Set(text) }
+func (s *storTG) ClearVPN()                       { s.vpn.Clear() }
+func (s *storTG) CheckVPN()                       { s.vpn.Check() }
+
+func (s *storTG) route() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.curRoute
+}
+
+// reconnect — подключить бота заново, начиная с первого (лучшего) пути.
+func (s *storTG) reconnect() {
+	s.mu.Lock()
+	s.goodRoute, s.again = "", true
+	c := s.attempt
+	s.mu.Unlock()
+	if c != nil {
+		c()
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}

@@ -45,6 +45,10 @@ func (a *App) devState() map[string]any { return map[string]any{"build": false} 
 // Бот «Хранилища» есть только в сборке разработчика.
 type storTG struct{}
 
-func (d *DevServer) storTG() *storTG    { return &storTG{} }
-func (s *storTG) Status() string        { return "только в сборке разработчика" }
-func (s *storTG) SetToken(string) error { return errNoDev }
+func (d *DevServer) storTG() *storTG         { return &storTG{} }
+func (s *storTG) Status() string             { return "только в сборке разработчика" }
+func (s *storTG) SetToken(string) error      { return errNoDev }
+func (s *storTG) VPNStatus() string          { return "" }
+func (s *storTG) SetVPN(string) (int, error) { return 0, errNoDev }
+func (s *storTG) ClearVPN()                  {}
+func (s *storTG) CheckVPN()                  {}
