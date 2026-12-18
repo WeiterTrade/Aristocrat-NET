@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -39,6 +40,7 @@ type storVPN struct {
 	checking bool
 	wake     chan bool // true — перепроверить все серверы
 	fetched  time.Time
+	paused   bool // прошлый раз программа упала вместе с VPN — сами не включаем
 }
 
 type storVPNConf struct {
@@ -52,6 +54,11 @@ func newStorVPN(s *storTG, dir string) *storVPN {
 	v := &storVPN{s: s, file: filepath.Join(dir, "vpn.json"), wake: make(chan bool, 1)}
 	if b, err := os.ReadFile(v.file); err == nil {
 		json.Unmarshal(b, &v.conf)
+	}
+	if _, err := os.Stat(v.mark()); err == nil && len(v.conf.Servers) > 0 {
+		v.paused = true
+		os.Remove(v.mark())
+		return v
 	}
 	for i := range v.conf.Servers { // до первой проверки — тот, что работал в прошлый раз
 		if v.conf.Servers[i].ID == v.conf.Last {
@@ -69,6 +76,31 @@ func (v *storVPN) saveLocked() error {
 	return os.Rename(v.file+".tmp", v.file)
 }
 
+// mark — метка «VPN только что запущен». Если программа упала, не успев её убрать, в следующий раз
+// VPN сам не включится: иначе она падала бы при каждом запуске.
+func (v *storVPN) mark() string { return v.file + ".start" }
+
+const storVPNProof = 3 * time.Minute
+
+func (v *storVPN) guard() {
+	if os.WriteFile(v.mark(), []byte("1"), 0600) == nil {
+		time.AfterFunc(storVPNProof, func() { os.Remove(v.mark()) })
+	}
+}
+
+// storSafe — сбой в чужом сервере или библиотеке не должен ронять всю программу.
+func storSafe(s *storTG, what string, err *error) {
+	if r := recover(); r != nil {
+		e := fmt.Errorf("внутренняя ошибка: %v", r)
+		if err != nil {
+			*err = e
+		}
+		if s != nil {
+			s.log("VPN: %s: %v\n%s", what, r, debug.Stack())
+		}
+	}
+}
+
 func (v *storVPN) on() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -84,6 +116,9 @@ func (v *storVPN) Status() string {
 			return v.state
 		}
 		return "подписка не добавлена"
+	}
+	if v.paused {
+		return "выключен: прошлый раз программа аварийно закрылась сразу после его включения. Нажмите «Проверить», чтобы включить снова"
 	}
 	if v.checking {
 		return fmt.Sprintf("проверяю серверы (%d)…", len(v.conf.Servers))
@@ -177,7 +212,7 @@ func (v *storVPN) Set(text string) (int, error) {
 	}
 	v.mu.Lock()
 	v.conf.Sub, v.conf.Servers, v.conf.Last = sub, ok, ""
-	v.best, v.bestInfo, v.state, v.fetched = nil, "", "", time.Now()
+	v.best, v.bestInfo, v.state, v.fetched, v.paused = nil, "", "", time.Now(), false
 	v.checking = true
 	err := v.saveLocked()
 	v.mu.Unlock()
@@ -205,7 +240,7 @@ func (v *storVPN) Clear() {
 func (v *storVPN) Check() {
 	v.mu.Lock()
 	if len(v.conf.Servers) > 0 {
-		v.checking = true
+		v.checking, v.paused = true, false
 	}
 	v.mu.Unlock()
 	select {
@@ -214,7 +249,8 @@ func (v *storVPN) Check() {
 	}
 }
 
-func (v *storVPN) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+func (v *storVPN) dial(ctx context.Context, network, addr string) (conn net.Conn, err error) {
+	defer storSafe(v.s, "соединение", &err)
 	v.mu.Lock()
 	b := v.best
 	v.mu.Unlock()
@@ -258,12 +294,14 @@ func (v *storVPN) run(ctx context.Context) {
 }
 
 func (v *storVPN) round(ctx context.Context, all bool) {
+	defer storSafe(v.s, "проверка", nil)
 	v.mu.Lock()
-	sub, n, cur, stale := v.conf.Sub, len(v.conf.Servers), v.best, time.Since(v.fetched) > 12*time.Hour
+	sub, n, cur, stale, paused := v.conf.Sub, len(v.conf.Servers), v.best, time.Since(v.fetched) > 12*time.Hour, v.paused
 	v.mu.Unlock()
-	if n == 0 {
+	if n == 0 || paused {
 		return
 	}
+	v.guard()
 	if !all && cur != nil {
 		if _, err := storVPNProbe(ctx, cur.Link); err == nil {
 			if v.s.route() != storVPNRoute { // VPN жив, а бот ушёл на медленный путь — вернуть
@@ -327,7 +365,7 @@ func storVPNPick(ctx context.Context, list []VPNServer) (best *VPNServer, info, 
 		err   error
 	}
 	out := make([]res, len(list))
-	sem := make(chan struct{}, 12)
+	sem := make(chan struct{}, 4) // сервер слабый: не все сразу
 	var wg sync.WaitGroup
 	for i := range list {
 		i := i
@@ -377,7 +415,8 @@ func storVPNPick(ctx context.Context, list []VPNServer) (best *VPNServer, info, 
 var storVPNDC = "149.154.167.51:443"
 
 // storVPNProbe — настоящий ответ Telegram через сервер: первый шаг протокола MTProto.
-func storVPNProbe(ctx context.Context, link string) (time.Duration, error) {
+func storVPNProbe(ctx context.Context, link string) (took time.Duration, err error) {
+	defer storSafe(nil, "", &err)
 	d, err := vpnDialer(link)
 	if err != nil {
 		return 0, err
@@ -417,10 +456,21 @@ func storVPNProbe(ctx context.Context, link string) (time.Duration, error) {
 	return time.Since(t), nil
 }
 
-var storVPNSpeedURL = "https://speed.cloudflare.com/__down?bytes=8000000"
+// Адреса без https: серверы VLESS с Vision передают шифрованные сайты особым способом, который для Telegram не нужен.
+var storVPNSpeedURLs = []string{"http://speed.cloudflare.com/__down?bytes=8000000", "http://cachefly.cachefly.net/10mb.test"}
 
 // storVPNSpeed — байт в секунду, замер не дольше 6 секунд; 0 — не получилось.
 func storVPNSpeed(ctx context.Context, link string) float64 {
+	for _, u := range storVPNSpeedURLs {
+		if v := storVPNSpeedOf(ctx, link, u); v > 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+func storVPNSpeedOf(ctx context.Context, link, from string) float64 {
+	defer storSafe(nil, "", nil)
 	d, err := vpnDialer(link)
 	if err != nil {
 		return 0
@@ -428,7 +478,7 @@ func storVPNSpeed(ctx context.Context, link string) float64 {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	tr := &http.Transport{DialContext: d, DisableKeepAlives: true}
-	req, _ := http.NewRequestWithContext(ctx, "GET", storVPNSpeedURL, nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", from, nil)
 	resp, err := (&http.Client{Transport: tr}).Do(req)
 	if err != nil {
 		return 0

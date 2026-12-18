@@ -152,7 +152,7 @@ type storTG struct {
 
 	routesFn  func() []storRoute // обходные пути программы (выход, WARP, Tor)
 	goodRoute string
-	curRoute  string // путь, по которому бот сейчас подключён
+	curRoute  string // путь, по которому бот подключён или подключается
 	vpn       *storVPN
 	attempt   context.CancelFunc // прервать текущее подключение
 	again     bool               // просили подключиться заново
@@ -212,6 +212,9 @@ func (d *DevServer) storTG() *storTG {
 		storTGInst = newStorTG(d.path("hranilishche"))
 		storTGInst.logf = d.addJournal
 		storTGInst.routesFn = d.storRoutes
+		if lastCrash != "" {
+			d.addJournal(time.Now().Format("02.01 15:04:05") + " Прошлый раз программа аварийно закрылась. Причина:\n" + lastCrash)
+		}
 		go storTGInst.vpn.run(context.Background())
 		storTGInst.start()
 	})
@@ -405,7 +408,7 @@ func (s *storTG) loop(ctx context.Context, tok string) {
 		// Не ответил за 40 секунд — пробуем следующий путь.
 		attempt, cancel := context.WithCancel(ctx)
 		s.mu.Lock()
-		s.attempt = cancel
+		s.attempt, s.curRoute = cancel, rt.name
 		s.mu.Unlock()
 		connected := make(chan struct{})
 		go func() {

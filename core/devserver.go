@@ -472,6 +472,9 @@ func (a *App) devInit() {
 }
 
 func (a *App) devStop() {
+	if storTGInst != nil { // закрыли как положено — это не авария
+		os.Remove(storTGInst.vpn.mark())
+	}
 	if a.dev != nil {
 		a.dev.Stop()
 		a.dev.StopExit()

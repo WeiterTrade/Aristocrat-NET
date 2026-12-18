@@ -123,12 +123,12 @@ func devWait(t *testing.T, what string, f func() bool) {
 }
 
 func TestDevStorVPN(t *testing.T) {
-	oldDC, oldURL := storVPNDC, storVPNSpeedURL
-	defer func() { storVPNDC, storVPNSpeedURL = oldDC, oldURL }()
+	oldDC, oldURL := storVPNDC, storVPNSpeedURLs
+	defer func() { storVPNDC, storVPNSpeedURLs = oldDC, oldURL }()
 	storVPNDC = devDC(t)
 	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(make([]byte, 3<<20)) }))
 	defer big.Close()
-	storVPNSpeedURL = big.URL
+	storVPNSpeedURLs = []string{big.URL}
 
 	var dead int32
 	fast := devSocks(t, 60*time.Millisecond, 64<<10, &dead) // дальше, но качает быстро
@@ -172,6 +172,7 @@ func TestDevStorVPN(t *testing.T) {
 	c.Close()
 
 	// выбор помнится после перезапуска
+	os.Remove(s.vpn.mark())
 	if s2 := newStorTG(dir); !s2.vpn.on() || s2.vpn.best.Name != "Быстрый" {
 		t.Fatal("забыл сервер")
 	}
@@ -200,5 +201,48 @@ func TestDevStorVPNFakeTelegram(t *testing.T) {
 	p := devSocks(t, 0, 4<<10, nil)
 	if _, err := storVPNProbe(context.Background(), "socks5://"+p+"#x"); err == nil {
 		t.Fatal("принял чужой ответ за Telegram")
+	}
+}
+
+func devCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// Программа упала сразу после включения VPN — в следующий раз он сам не включается, но включается кнопкой.
+func TestDevStorVPNAfterCrash(t *testing.T) {
+	old := storVPNDC
+	defer func() { storVPNDC = old }()
+	storVPNDC = devDC(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "vpn.json"), []byte(`{"servers":[{"id":"a","name":"А","proto":"socks5","link":"socks5://`+devSocks(t, 0, 64<<10, nil)+`#x"}],"last":"a"}`), 0600)
+	s := newStorTG(dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	go s.vpn.run(ctx)
+	devWait(t, "включение", func() bool { _, err := os.Stat(s.vpn.mark()); return err == nil && s.vpn.on() })
+	cancel() // «авария»: метка осталась
+	s = newStorTG(dir)
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	go s.vpn.run(ctx)
+	time.Sleep(300 * time.Millisecond)
+	if s.vpn.on() || !strings.Contains(s.VPNStatus(), "выключен") {
+		t.Fatal(s.VPNStatus())
+	}
+	s.CheckVPN()
+	devWait(t, "кнопка «Проверить»", func() bool { return strings.Contains(s.VPNStatus(), "работает") })
+}
+
+// Сбой внутри соединения становится ошибкой, а не аварией программы.
+func TestDevStorVPNPanic(t *testing.T) {
+	f := func() (err error) {
+		defer storSafe(newStorTG(t.TempDir()), "проверка", &err)
+		var v *storVPN
+		v.file = "x"
+		return nil
+	}
+	if f() == nil {
+		t.Fatal("нет ошибки")
 	}
 }

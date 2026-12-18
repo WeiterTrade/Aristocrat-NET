@@ -1329,6 +1329,7 @@ func main() {
 		fmt.Println("«Обход» уже запущен — показываю его окно")
 		return
 	}
+	startCrashLog(a.dir) // после проверки второй копии: она не должна трогать журнал первой
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *uiPort))
 	fixedPort := err == nil
 	if err != nil {
