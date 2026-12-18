@@ -185,7 +185,7 @@ func TestDevStorVPNReality(t *testing.T) {
 	big := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(make([]byte, 8<<20)) })
 	for _, srv := range []*httptest.Server{httptest.NewServer(big), httptest.NewTLSServer(big)} {
 		storVPNSpeedURLs = []string{srv.URL}
-		best, info, why := storVPNPick(devCtx(t), l)
+		best, info, why := storVPNPick(devCtx(t), l, nil)
 		srv.Close()
 		if skip.Load() {
 			t.Skip("стандартный сервер Go не отвечает подписью REALITY (полная проверка — с исправленным crypto/tls)")

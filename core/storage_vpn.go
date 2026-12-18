@@ -40,18 +40,22 @@ type storVPN struct {
 	checking bool
 	wake     chan bool // true — перепроверить все серверы
 	fetched  time.Time
-	paused   bool // прошлый раз программа упала вместе с VPN — сами не включаем
+	pings    map[string]string // ответ каждого сервера: «120 мс» или «не отвечает»
+	sel      int               // растёт при каждом ручном выборе
+	paused   bool              // прошлый раз программа упала вместе с VPN — сами не включаем
 }
 
 type storVPNConf struct {
 	Sub     string      `json:"sub,omitempty"`
 	Servers []VPNServer `json:"servers,omitempty"`
 	Last    string      `json:"last,omitempty"` // сервер, который работал в прошлый раз
+	Pick    string      `json:"pick,omitempty"` // сервер, выбранный вручную (пусто — самый быстрый)
+	PickNm  string      `json:"pick_name,omitempty"`
 	HWID    string      `json:"hwid,omitempty"`
 }
 
 func newStorVPN(s *storTG, dir string) *storVPN {
-	v := &storVPN{s: s, file: filepath.Join(dir, "vpn.json"), wake: make(chan bool, 1)}
+	v := &storVPN{s: s, file: filepath.Join(dir, "vpn.json"), wake: make(chan bool, 1), pings: map[string]string{}}
 	if b, err := os.ReadFile(v.file); err == nil {
 		json.Unmarshal(b, &v.conf)
 	}
@@ -126,7 +130,96 @@ func (v *storVPN) Status() string {
 	if v.best == nil {
 		return "ни один сервер подписки не пропускает к Telegram" + v.state
 	}
-	return "работает через «" + v.best.Name + "»" + v.bestInfo
+	st := "работает через «" + v.best.Name + "»" + v.bestInfo
+	if p := v.pickLocked(); p != nil && p.ID != v.best.ID {
+		st += ". Выбранный вами «" + p.Name + "» не отвечает, вернусь на него, когда он заработает"
+	}
+	return st
+}
+
+// pickLocked — выбранный вручную сервер. После обновления подписки ссылка могла измениться — ищем по имени.
+func (v *storVPN) pickLocked() *VPNServer {
+	if v.conf.Pick == "" {
+		return nil
+	}
+	for _, byName := range []bool{false, true} {
+		for i := range v.conf.Servers {
+			x := &v.conf.Servers[i]
+			if !byName && x.ID == v.conf.Pick || byName && v.conf.PickNm != "" && x.Name == v.conf.PickNm {
+				return x
+			}
+		}
+	}
+	return nil
+}
+
+// storVPNRow — строка списка серверов в окне.
+type storVPNRow struct {
+	ID, Name, Ping string
+	Picked, Used   bool
+}
+
+// List — серверы подписки; auto — сервер выбирает программа.
+func (v *storVPN) List() (rows []storVPNRow, auto bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	p := v.pickLocked()
+	for _, x := range v.conf.Servers {
+		rows = append(rows, storVPNRow{ID: x.ID, Name: x.Name, Ping: v.pings[x.ID], Picked: p != nil && p.ID == x.ID, Used: v.best != nil && v.best.ID == x.ID})
+	}
+	return rows, p == nil
+}
+
+// Select — выбрать сервер вручную; пусто — снова самый быстрый. Ждёт проверки сервера.
+func (v *storVPN) Select(id string) error {
+	if id == "" {
+		v.mu.Lock()
+		v.conf.Pick, v.conf.PickNm = "", ""
+		v.sel++
+		v.saveLocked()
+		v.mu.Unlock()
+		v.Check()
+		return nil
+	}
+	var x *VPNServer
+	v.mu.Lock()
+	for i := range v.conf.Servers {
+		if v.conf.Servers[i].ID == id {
+			c := v.conf.Servers[i]
+			x = &c
+		}
+	}
+	v.mu.Unlock()
+	if x == nil {
+		return errors.New("этого сервера больше нет в подписке")
+	}
+	v.guard()
+	d, err := storVPNProbe(context.Background(), x.Link)
+	if err != nil {
+		v.ping(id, 0, err)
+		return errors.New("через «" + x.Name + "» Telegram не отвечает (" + shortNetErr(err) + "). Выберите другой сервер")
+	}
+	v.ping(id, d, nil)
+	v.mu.Lock()
+	v.conf.Pick, v.conf.PickNm, v.conf.Last = x.ID, x.Name, x.ID
+	v.sel++
+	v.paused, v.checking, v.state = false, false, ""
+	v.best, v.bestInfo = x, ", выбран вами"
+	err = v.saveLocked()
+	v.mu.Unlock()
+	v.s.log("VPN: %s", v.Status())
+	v.s.reconnect()
+	return err
+}
+
+func (v *storVPN) ping(id string, d time.Duration, err error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err != nil {
+		v.pings[id] = "не отвечает"
+	} else {
+		v.pings[id] = fmt.Sprintf("отвечает, %d мс", d.Milliseconds())
+	}
 }
 
 // clients — способы скачать саму подписку: напрямую, а если её сайт закрыт — через обходные пути программы.
@@ -212,6 +305,7 @@ func (v *storVPN) Set(text string) (int, error) {
 	}
 	v.mu.Lock()
 	v.conf.Sub, v.conf.Servers, v.conf.Last = sub, ok, ""
+	v.sel++
 	v.best, v.bestInfo, v.state, v.fetched, v.paused = nil, "", "", time.Now(), false
 	v.checking = true
 	err := v.saveLocked()
@@ -228,6 +322,7 @@ func (v *storVPN) Clear() {
 	v.mu.Lock()
 	was := v.best != nil
 	v.conf = storVPNConf{HWID: v.conf.HWID}
+	v.sel++
 	v.best, v.bestInfo, v.state, v.checking = nil, "", "", false
 	v.saveLocked()
 	v.mu.Unlock()
@@ -302,6 +397,47 @@ func (v *storVPN) round(ctx context.Context, all bool) {
 		return
 	}
 	v.guard()
+	// Сначала — выбранный вручную
+	v.mu.Lock()
+	var pick *VPNServer
+	if p := v.pickLocked(); p != nil {
+		c := *p
+		pick = &c
+	}
+	sel := v.sel
+	v.mu.Unlock()
+	if pick != nil {
+		d, err := storVPNProbe(ctx, pick.Link)
+		if err != nil {
+			d, err = storVPNProbe(ctx, pick.Link)
+		}
+		v.ping(pick.ID, d, err)
+		if err == nil {
+			v.mu.Lock()
+			if v.sel != sel || ctx.Err() != nil {
+				v.mu.Unlock()
+				return
+			}
+			changed := v.best == nil || v.best.ID != pick.ID
+			v.best, v.bestInfo, v.state, v.checking = pick, ", выбран вами", "", false
+			v.conf.Last = pick.ID
+			v.saveLocked()
+			v.mu.Unlock()
+			if changed {
+				v.s.log("VPN: %s", v.Status())
+			}
+			if changed || v.s.route() != storVPNRoute {
+				v.s.reconnect()
+			}
+			if all { // заодно обновить список: кто отвечает
+				v.mu.Lock()
+				list := append([]VPNServer(nil), v.conf.Servers...)
+				v.mu.Unlock()
+				storVPNProbeAll(ctx, list, v.ping)
+			}
+			return
+		}
+	}
 	if !all && cur != nil {
 		if _, err := storVPNProbe(ctx, cur.Link); err == nil {
 			if v.s.route() != storVPNRoute { // VPN жив, а бот ушёл на медленный путь — вернуть
@@ -328,14 +464,14 @@ func (v *storVPN) round(ctx context.Context, all bool) {
 	v.checking = true
 	list := append([]VPNServer(nil), v.conf.Servers...)
 	v.mu.Unlock()
-	best, info, why := storVPNPick(ctx, list)
+	best, info, why := storVPNPick(ctx, list, v.ping)
 	v.mu.Lock()
 	v.checking = false
 	same := false // подписку могли убрать или заменить, пока шла проверка
 	for _, x := range v.conf.Servers {
 		same = same || best != nil && x.ID == best.ID
 	}
-	if best != nil && !same || ctx.Err() != nil {
+	if best != nil && !same || ctx.Err() != nil || v.sel != sel { // или сервер тем временем выбрали вручную
 		v.mu.Unlock()
 		return
 	}
@@ -356,15 +492,16 @@ func (v *storVPN) round(ctx context.Context, all bool) {
 	}
 }
 
-// storVPNPick — серверы, через которые Telegram отвечает; из шести самых близких — тот, что быстрее качает.
-func storVPNPick(ctx context.Context, list []VPNServer) (best *VPNServer, info, why string) {
-	type res struct {
-		i     int
-		d     time.Duration
-		speed float64
-		err   error
-	}
-	out := make([]res, len(list))
+type storVPNRes struct {
+	i     int
+	d     time.Duration
+	speed float64
+	err   error
+}
+
+// storVPNProbeAll — ответ Telegram через каждый сервер; report сообщает о каждом сразу.
+func storVPNProbeAll(ctx context.Context, list []VPNServer, report func(string, time.Duration, error)) []storVPNRes {
+	out := make([]storVPNRes, len(list))
 	sem := make(chan struct{}, 4) // сервер слабый: не все сразу
 	var wg sync.WaitGroup
 	for i := range list {
@@ -375,11 +512,20 @@ func storVPNPick(ctx context.Context, list []VPNServer) (best *VPNServer, info, 
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			d, err := storVPNProbe(ctx, list[i].Link)
-			out[i] = res{i: i, d: d, err: err}
+			out[i] = storVPNRes{i: i, d: d, err: err}
+			if report != nil && ctx.Err() == nil {
+				report(list[i].ID, d, err)
+			}
 		}()
 	}
 	wg.Wait()
-	var ok []res
+	return out
+}
+
+// storVPNPick — серверы, через которые Telegram отвечает; из шести самых близких — тот, что быстрее качает.
+func storVPNPick(ctx context.Context, list []VPNServer, report func(string, time.Duration, error)) (best *VPNServer, info, why string) {
+	out := storVPNProbeAll(ctx, list, report)
+	var ok []storVPNRes
 	for _, r := range out {
 		if r.err == nil {
 			ok = append(ok, r)
@@ -502,6 +648,8 @@ func storVPNSpeedOf(ctx context.Context, link, from string) float64 {
 func (s *storTG) VPNStatus() string               { return s.vpn.Status() }
 func (s *storTG) SetVPN(text string) (int, error) { return s.vpn.Set(text) }
 func (s *storTG) ClearVPN()                       { s.vpn.Clear() }
+func (s *storTG) VPNList() ([]storVPNRow, bool)   { return s.vpn.List() }
+func (s *storTG) SelectVPN(id string) error       { return s.vpn.Select(id) }
 func (s *storTG) CheckVPN()                       { s.vpn.Check() }
 
 func (s *storTG) route() string {

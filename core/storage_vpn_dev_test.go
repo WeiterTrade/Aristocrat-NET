@@ -180,6 +180,49 @@ func TestDevStorVPN(t *testing.T) {
 		t.Fatal("не сохранил")
 	}
 
+	// ручной выбор: медленный сервер остаётся, хотя есть быстрее; мёртвый не выбирается
+	rows, auto := s.VPNList()
+	if len(rows) != 3 || !auto || !rows[2].Used || rows[0].Ping != "не отвечает" || !strings.HasPrefix(rows[1].Ping, "отвечает") {
+		t.Fatalf("%+v", rows)
+	}
+	if s.SelectVPN(rows[0].ID) == nil {
+		t.Fatal("выбрал мёртвый сервер")
+	}
+	if err := s.SelectVPN(rows[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.VPNStatus(); !strings.Contains(st, "«Медленный», выбран вами") {
+		t.Fatal(st)
+	}
+	s.CheckVPN()
+	time.Sleep(1500 * time.Millisecond)
+	if rows, auto = s.VPNList(); auto || !rows[1].Picked || !rows[1].Used {
+		t.Fatalf("выбор сбился: %+v", rows)
+	}
+	os.Remove(s.vpn.mark())
+	if s2 := newStorTG(dir); s2.vpn.best == nil || s2.vpn.best.Name != "Медленный" {
+		t.Fatal("забыл ручной выбор")
+	}
+	// выбранный умер — временно другой, ожил — снова он
+	if err := s.SelectVPN(rows[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	atomic.StoreInt32(&dead, 1)
+	s.CheckVPN()
+	devWait(t, "временная замена", func() bool {
+		return strings.Contains(s.VPNStatus(), "через «Медленный»") && strings.Contains(s.VPNStatus(), "«Быстрый» не отвечает")
+	})
+	atomic.StoreInt32(&dead, 0)
+	s.CheckVPN()
+	devWait(t, "возврат на выбранный", func() bool { return strings.Contains(s.VPNStatus(), "через «Быстрый»") })
+	if err := s.SelectVPN(""); err != nil {
+		t.Fatal(err)
+	}
+	devWait(t, "снова авто", func() bool {
+		_, a := s.VPNList()
+		return a && strings.Contains(s.VPNStatus(), "отвечают 2 из 3")
+	})
+
 	// сервер умер — берёт другой
 	atomic.StoreInt32(&dead, 1)
 	s.CheckVPN()

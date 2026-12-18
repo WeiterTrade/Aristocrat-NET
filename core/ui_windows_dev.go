@@ -190,6 +190,8 @@ func (u *nativeUI) devPage(id string) *sPage {
 				"(как для Happ или v2rayNG, https://…) и нажмите «Вставить подписку VPN». Через неё пойдёт только связь этого бота " +
 				"с Telegram. Программа сама выберет самый быстрый сервер и раз в полчаса проверяет, что он работает."},
 			{kind: kText, title: "VPN: " + u.a.dev.storTG().VPNStatus()},
+			u.devVPNRow(),
+			{kind: kText, title: " "},
 			{kind: kButtons, btns: []*sBtn{
 				{label: "Вставить подписку VPN", primary: true, act: u.devPasteVPN},
 				{label: "Проверить", act: func() {
@@ -241,6 +243,8 @@ func (u *nativeUI) devPage(id string) *sPage {
 				{label: "Восстановить из файла", act: u.devOpenFile},
 			}},
 		}}
+	case "devvpn":
+		return u.devVPNPage()
 	case "devports":
 		return u.guardPage()
 	case "devlog":
@@ -260,6 +264,73 @@ func (u *nativeUI) devPage(id string) *sPage {
 		}}
 	}
 	return nil
+}
+
+// devVPNRow — строка «Сервер VPN»: открывает список.
+func (u *nativeUI) devVPNRow() *sItem {
+	rows, auto := u.a.dev.storTG().VPNList()
+	if len(rows) == 0 {
+		return row("Выбрать сервер VPN", "", "нет подписки", func() { u.showToast("Сначала вставьте подписку VPN") })
+	}
+	cur := "самый быстрый"
+	if !auto {
+		for _, r := range rows {
+			if r.Picked {
+				cur = "вручную"
+			}
+		}
+	}
+	return row("Выбрать сервер VPN", fmt.Sprintf("Серверов в подписке: %d", len(rows)), cur, func() {
+		u.open("devvpn")()
+		u.devWatchVPN()
+	})
+}
+
+// devVPNPage — список серверов подписки: самый быстрый или один выбранный.
+func (u *nativeUI) devVPNPage() *sPage {
+	rows, auto := u.a.dev.storTG().VPNList()
+	pick := func(id, name string) func() {
+		return func() {
+			if id == "" {
+				u.showToast("Выбираю самый быстрый сервер…")
+			} else {
+				u.showToast("Проверяю «" + name + "»…")
+			}
+			go func() {
+				err := u.a.dev.storTG().SelectVPN(id)
+				u.mw.Synchronize(func() {
+					if err != nil {
+						walk.MsgBox(u.mw, appTitle, err.Error(), walk.MsgBoxIconInformation)
+					} else if id != "" {
+						u.showToast("Готово: ссылки идут через «" + name + "»")
+					}
+					u.devWatchVPN()
+				})
+			}()
+		}
+	}
+	p := &sPage{title: "Сервер VPN", parent: "devkey", items: []*sItem{
+		{kind: kText, title: "Нажмите на сервер, через который бот ссылок будет связываться с Telegram. Если он перестанет отвечать, " +
+			"программа временно возьмёт другой и вернётся на ваш, когда он заработает."},
+		{kind: kText, title: "Сейчас: " + u.a.dev.storTG().VPNStatus()},
+		{kind: kButtons, btns: []*sBtn{{label: "Проверить все серверы", act: func() {
+			u.a.dev.storTG().CheckVPN()
+			u.devWatchVPN()
+		}}}},
+		section("Серверы"),
+		{kind: kRow, title: "Самый быстрый", sub: "Программа выбирает сама", radio: true, selected: auto, act: pick("", "")},
+	}}
+	for _, r := range rows {
+		sub := r.Ping
+		if sub == "" {
+			sub = "ещё не проверен"
+		}
+		if r.Used {
+			sub += " · сейчас работает через него"
+		}
+		p.items = append(p.items, &sItem{kind: kRow, title: r.Name, sub: sub, radio: true, selected: r.Picked, act: pick(r.ID, r.Name)})
+	}
+	return p
 }
 
 // devPasteVPN — подписка VPN для бота «Хранилища» из буфера обмена.
@@ -284,7 +355,8 @@ func (u *nativeUI) devWatchVPN() {
 	page, was := u.page, ""
 	go func() {
 		for i := 0; i < 180; i++ {
-			st := u.a.dev.storTG().VPNStatus() + u.a.dev.storTG().Status()
+			rows, _ := u.a.dev.storTG().VPNList()
+			st := u.a.dev.storTG().VPNStatus() + u.a.dev.storTG().Status() + fmt.Sprint(rows)
 			if st != was {
 				was = st
 				u.mw.Synchronize(func() {
